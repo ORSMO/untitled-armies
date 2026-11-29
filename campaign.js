@@ -2036,6 +2036,51 @@ function openEncounter(party,resumeFollow=false){
  }else if(mission?.kind==='patrol')$('encounterIntro').textContent='Valecrown sent '+party.strength+' guards along the supply road.';
  openModal('screenEncounter');
 }
+function localBattleTerrain(origin,opponent){
+ const size=13,span=W.TILE*20;
+ const centerX=(origin.x+opponent.x)*.5,centerY=(origin.y+opponent.y)*.5;
+ const left=centerX-span*.5,top=centerY-span*.5;
+ const normalize=point=>({x:+((point.x-left)/span).toFixed(4),y:+((point.y-top)/span).toFixed(4)});
+ const inside=(point,margin=0)=>point.x>=left-margin&&point.x<=left+span+margin&&
+  point.y>=top-margin&&point.y<=top+span+margin;
+ const localPaths=paths=>{
+  const visible=[];
+  const margin=W.TILE*3;
+  for(const {points,bounds} of paths){
+   if(bounds&&(bounds.maxX<left-margin||bounds.minX>left+span+margin||
+      bounds.maxY<top-margin||bounds.minY>top+span+margin))continue;
+   let run=[];
+   for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    if(Math.min(a.x,b.x)<=left+span+margin&&Math.max(a.x,b.x)>=left-margin&&
+       Math.min(a.y,b.y)<=top+span+margin&&Math.max(a.y,b.y)>=top-margin){
+     if(!run.length)run.push(normalize(a));
+     run.push(normalize(b));
+    }else if(run.length){
+     visible.push(run);
+     run=[];
+    }
+   }
+   if(run.length)visible.push(run);
+  }
+  return visible;
+ };
+ const cells=Array.from({length:size*size},(_,i)=>{
+  const x=clamp(left+i%size/(size-1)*span,0,W.WIDTH-1);
+  const y=clamp(top+Math.floor(i/size)/(size-1)*span,0,W.HEIGHT-1);
+  const tile=W.tileAt(x,y);
+  const tier=W.roadTier[W.tileIndex(Math.floor(x/W.TILE),Math.floor(y/W.TILE))];
+  return [+tile.e.toFixed(4),+tile.m.toFixed(4),tile.kind,tier||0];
+ });
+ const crossings=[
+  ...W.bridgePoints.map(point=>({x:point.x,y:point.y,kind:'bridge'})),
+  ...W.landmarks.filter(place=>place.kind==='ford')
+ ].filter(point=>inside(point,W.TILE)).map(point=>({...normalize(point),kind:point.kind}));
+ return {size,span,cells,crossings,theme:W.tileAt(centerX,centerY).kind,
+  bearing:Math.atan2(opponent.y-origin.y,opponent.x-origin.x),
+  separation:Math.hypot(opponent.x-origin.x,opponent.y-origin.y),
+  rivers:localPaths(W.riverPaths),roads:localPaths(W.roadSegments)};
+}
 function launchCampaignBattle(party,deploymentPlanner=false){
  if(!party?.active||!state)return;
  const troops=[];
@@ -2059,7 +2104,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   faction:party.faction,enemyCount:Math.min(MAX_DEPLOYED,party.strength),
    playerName:state.player.name,heroHealth:state.player.hp,playerMorale:state.player.morale,level:state.player.level,troops,
    equipment:state.player.equipment,heroWeapon:currentForgedWeapon(),inventory:state.player.inventory,stats:state.player.stats,perks:state.player.perks,
-   terrainKind:tile.kind,terrainRoad,terrainApproach,battleX:battlePoint.x,battleY:battlePoint.y,mapSeed:battleSeed,
+   terrainKind:tile.kind,terrainRoad,terrainApproach,terrainContext:localBattleTerrain(state.player,party),battleX:battlePoint.x,battleY:battlePoint.y,mapSeed:battleSeed,
    deploymentPool:true,deploymentPlanner};
  const previousBattle=state.pendingBattleId;
  try{localStorage.setItem('ua-campaign-battle-session-v1',JSON.stringify(session))}
@@ -2072,7 +2117,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   try{localStorage.removeItem('ua-campaign-battle-session-v1')}catch(e){}
   notify('Browser storage is needed for campaign battles.');return;
  }
- window.location.href='campaign-battle.html?campaign=1&v=4.26'+(deploymentPlanner?'&deploy=1':'');
+ window.location.href='campaign-battle.html?campaign=1&v=4.27'+(deploymentPlanner?'&deploy=1':'');
 }
 function skirmish(id,deploymentPlanner=false){
  const party=state?.parties.find(p=>p.id===id&&p.active);

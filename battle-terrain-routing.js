@@ -23,8 +23,8 @@
     };
   }
 
-  function validRock(rock) {
-    return finitePoint(rock) && Number.isFinite(rock.rx) && Number.isFinite(rock.ry) && rock.rx > 0 && rock.ry > 0;
+  function validObstacle(obstacle) {
+    return finitePoint(obstacle) && Number.isFinite(obstacle.rx) && Number.isFinite(obstacle.ry) && obstacle.rx > 0 && obstacle.ry > 0;
   }
 
   function makeGrid(field) {
@@ -46,12 +46,25 @@
       hasForest ||= sample.forest > .62;
       minElevation = Math.min(minElevation, sample.elevation);
       maxElevation = Math.max(maxElevation, sample.elevation);
-      return { x, y };
+      return { x, y, ground: sample };
     });
     hasWidthTerrain ||= features.some(feature => ['ford', 'bank', 'cover', 'slope', 'crest'].includes(featureKind(feature)));
     hasForest ||= features.some(feature => featureKind(feature) === 'cover');
     const hasCrest = maxElevation - minElevation > .22 || features.some(feature => featureKind(feature) === 'crest');
     return { nodes, cols, rows, dx, dy, sampleStep: clamp(Math.min(dx, dy) * .65, 9, 25), hasWidthTerrain, hasForest, hasCrest };
+  }
+
+  function cachedGround(grid, x, y) {
+    const u = clamp(x / grid.dx - .5, 0, grid.cols - 1), v = clamp(y / grid.dy - .5, 0, grid.rows - 1);
+    const col = Math.floor(u), row = Math.floor(v);
+    const dx = u - col, dy = v - row;
+    const right = Math.min(col + 1, grid.cols - 1), bottom = Math.min(row + 1, grid.rows - 1);
+    const a = grid.nodes[row * grid.cols + col].ground, b = grid.nodes[row * grid.cols + right].ground;
+    const c = grid.nodes[bottom * grid.cols + col].ground, d = grid.nodes[bottom * grid.cols + right].ground;
+    const w1 = (1 - dx) * (1 - dy), w2 = dx * (1 - dy), w3 = (1 - dx) * dy, w4 = dx * dy;
+    const blend = key => a[key] * w1 + b[key] * w2 + c[key] * w3 + d[key] * w4;
+    return { elevation: blend('elevation'), forest: blend('forest'), mud: blend('mud'),
+      water: blend('water'), slope: blend('slope'), ford: blend('ford') };
   }
 
   class RouteQueue {
@@ -86,11 +99,11 @@
     }
   }
 
-  function rayAgainstRock(point, dx, dy, rock) {
-    const x = (point.x - rock.x) / rock.rx, y = (point.y - rock.y) / rock.ry;
+  function rayAgainstObstacle(point, dx, dy, obstacle) {
+    const x = (point.x - obstacle.x) / obstacle.rx, y = (point.y - obstacle.y) / obstacle.ry;
     const c = x * x + y * y - 1;
     if (c <= EPSILON) return 0;
-    const vx = dx / rock.rx, vy = dy / rock.ry;
+    const vx = dx / obstacle.rx, vy = dy / obstacle.ry;
     const b = x * vx + y * vy;
     if (b >= 0) return Infinity;
     const a = vx * vx + vy * vy;
@@ -116,29 +129,35 @@
     }
     const { width, height } = field;
     const bounds = { minX: 0, minY: 0, maxX: width, maxY: height };
-    const rocks = Array.isArray(field.rocks) ? field.rocks.filter(validRock) : [];
-    const widthLandmarks = rocks.concat((Array.isArray(field.features) ? field.features : []).filter(feature =>
-      (feature?.kind ?? feature?.type) === 'ford' && finitePoint(feature)));
+    const legacyObstacles = [field.rocks, field.trees].flatMap(list => Array.isArray(list) ? list : []);
+    const obstacles = (Array.isArray(field.obstacles) ? field.obstacles : legacyObstacles).filter(validObstacle);
+    const obstacleIndex = field.obstacleIndex || window.UABattleObstacles?.create(obstacles);
+    const obstacleOrder = new Map(obstacles.map((obstacle, index) => [obstacle, index]));
+    const fords = (Array.isArray(field.features) ? field.features : []).filter(feature =>
+      (feature?.kind ?? feature?.type) === 'ford' && finitePoint(feature));
     const grid = makeGrid(field);
     const scenes = new Map();
+    const detourScenes = new Map();
     const inBounds = point => finitePoint(point) && point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height;
-    const clearSegment = (a, b, clearance) => inBounds(a) && inBounds(b) && navigation.segmentClear(a, b, rocks, clearance);
+    const obstaclesAlong = (a, b, padding) => obstacleIndex?.along(a, b, padding) ?? obstacles;
+    const clearSegment = (a, b, clearance) => inBounds(a) && inBounds(b) &&
+      navigation.segmentClear(a, b, a === b && obstacleIndex ? obstacleIndex.near(a.x, a.y, clearance) : obstaclesAlong(a, b, clearance), clearance);
 
     function traversalCost(a, b, profile) {
       const length = distance(a, b);
       if (length < EPSILON) return length;
       const steps = Math.ceil(length / grid.sampleStep);
-      let previous = groundAt(field, a.x, a.y).elevation, heightCost = 0, weight = 0;
+      let previous = cachedGround(grid, a.x, a.y).elevation, heightCost = 0, weight = 0;
       for (let i = 0; i < steps; i++) {
         const t = (i + .5) / steps;
-        const sample = groundAt(field, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        const sample = cachedGround(grid, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
         const climb = sample.elevation - previous;
         heightCost += Math.abs(climb) + Math.max(0, climb) * .65;
         previous = sample.elevation;
         weight += 1 + profile.forest * sample.forest + profile.mud * sample.mud * (1 - .27 * sample.ford) +
           profile.water * deepWater(sample) + profile.slope * sample.slope;
       }
-      const endingClimb = groundAt(field, b.x, b.y).elevation - previous;
+      const endingClimb = cachedGround(grid, b.x, b.y).elevation - previous;
       heightCost += Math.abs(endingClimb) + Math.max(0, endingClimb) * .65;
       return length * weight / steps + heightCost * (5 + 5 * profile.slope);
     }
@@ -248,13 +267,14 @@
       const wallX = dx > EPSILON ? (width - point.x) / dx : dx < -EPSILON ? -point.x / dx : Infinity;
       const wallY = dy > EPSILON ? (height - point.y) / dy : dy < -EPSILON ? -point.y / dy : Infinity;
       let usable = Math.min(wallX, wallY);
-      for (const rock of rocks) usable = Math.min(usable, rayAgainstRock(point, dx, dy, rock));
+      const end = { x: point.x + dx * usable, y: point.y + dy * usable };
+      for (const obstacle of obstaclesAlong(point, end, 0)) usable = Math.min(usable, rayAgainstObstacle(point, dx, dy, obstacle));
       if (!center || usable < EPSILON) return usable;
       const search = Math.min(usable, 204);
       const steps = Math.ceil(search / 15);
       for (let i = 1; i <= steps; i++) {
         const dist = search * i / steps;
-        const ground = groundAt(field, point.x + dx * dist, point.y + dy * dist);
+        const ground = cachedGround(grid, point.x + dx * dist, point.y + dy * dist);
         if (crowdedSide(center, ground)) return dist - search / steps * .5;
       }
       return usable;
@@ -264,7 +284,7 @@
       if (!inBounds(point) || !clearSegment(point, point, 0)) return 0;
       const angle = Number.isFinite(heading) ? heading : 0;
       const x = -Math.sin(angle), y = Math.cos(angle);
-      const center = grid.hasWidthTerrain ? groundAt(field, point.x, point.y) : null;
+      const center = grid.hasWidthTerrain ? cachedGround(grid, point.x, point.y) : null;
       return sideWidth(point, x, y, center) + sideWidth(point, -x, -y, center);
     }
 
@@ -279,7 +299,7 @@
         const fractions = Array.from({ length: samples }, (_, i) => (i + 1) / samples);
         if (segmentLength > EPSILON) {
           const square = segmentLength * segmentLength;
-          for (const feature of widthLandmarks) {
+          for (const feature of [...obstaclesAlong(from, point, 140), ...fords]) {
             const fraction = ((feature.x - from.x) * dx + (feature.y - from.y) * dy) / square;
             if (fraction > EPSILON && fraction < 1 - EPSILON) fractions.push(fraction);
           }
@@ -305,6 +325,27 @@
       return { waypoints, length, cost, minWidth };
     }
 
+    function exactDetour(from, to, clearance) {
+      // The weighted grid handles whole forests. Use the exact visibility
+      // planner only for a small set of local obstacles around a narrow gap.
+      if (obstacles.length <= 12) return navigation.findPath?.(from, to, obstacles, bounds, clearance);
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const lengthSquared = dx * dx + dy * dy;
+      const nearby = obstaclesAlong(from, to, clearance + 72).map(obstacle => {
+        const t = clamp(((obstacle.x - from.x) * dx + (obstacle.y - from.y) * dy) / lengthSquared, 0, 1);
+        const distanceToFootprint = Math.hypot(obstacle.x - from.x - dx * t, obstacle.y - from.y - dy * t) - Math.max(obstacle.rx, obstacle.ry);
+        return { obstacle, distanceToFootprint };
+      });
+      const local = nearby.sort((a, b) => a.distanceToFootprint - b.distanceToFootprint).slice(0, 12).map(item => item.obstacle)
+        .sort((a, b) => obstacleOrder.get(a) - obstacleOrder.get(b));
+      const key = local.map(obstacle => obstacleOrder.get(obstacle)).join(',');
+      if (!detourScenes.has(key)) {
+        if (detourScenes.size >= 8) detourScenes.delete(detourScenes.keys().next().value);
+        detourScenes.set(key, local);
+      }
+      return navigation.findPath?.(from, to, detourScenes.get(key), bounds, clearance);
+    }
+
     function route(from, to, { role = 'infantry', clearance } = {}) {
       if (!Object.hasOwn(MOVEMENT, role)) role = 'infantry';
       const profile = MOVEMENT[role];
@@ -314,7 +355,7 @@
       const directCost = direct ? traversalCost(from, to, profile) : Infinity;
       if (direct && directCost <= distance(from, to) * 1.045 + 2) return describe(from, [to], profile);
       const planned = gridRoute(from, to, role, padding, directCost);
-      const exact = planned || (direct ? [to] : navigation.findPath?.(from, to, rocks, bounds, padding));
+      const exact = planned || (direct ? [to] : exactDetour(from, to, padding));
       if (!exact?.length || distance(exact[exact.length - 1], to) > EPSILON) return null;
       const path = simplify(from, exact, padding, profile);
       let previous = from;
@@ -326,9 +367,21 @@
       return direct && result.cost > directCost + EPSILON ? describe(from, [to], profile) : result;
     }
 
-    function clearShot(from, to) {
-      if (!clearSegment(from, to, 0)) return false;
+    function clearShot(from, to, { loft } = {}) {
+      if (!inBounds(from) || !inBounds(to)) return false;
       const length = distance(from, to);
+      const muzzle = Math.min(12, length) / Math.max(EPSILON, length);
+      const origin = { x: from.x + (to.x - from.x) * muzzle, y: from.y + (to.y - from.y) * muzzle };
+      const flight = distance(origin, to);
+      const specificArc = Number.isFinite(loft), arcHeight = specificArc ? Math.max(0, loft) : 46;
+      if (obstacleIndex) {
+        const blocked = obstacleIndex.hit(origin, to, part => {
+          const u = part * flight / Math.max(1, flight);
+          return 22 * (1 - u) + 4 * arcHeight * u * (1 - u);
+        });
+        if (blocked) return false;
+      } else if (!clearSegment(origin, to, 1.5)) return false;
+      if (specificArc) return true;
       if (!(grid.hasForest || grid.hasCrest) || length < 20) return true;
       const start = groundAt(field, from.x, from.y), end = groundAt(field, to.x, to.y);
       const steps = clamp(Math.ceil(length / 12), 2, 60);

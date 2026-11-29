@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0e1816">
-<title>Untitled Armies — Battle · V4.26</title>
+<title>Untitled Armies — Battle · V4.27</title>
 <style>
 :root{color-scheme:dark;--paper:#ecf5e6;--muted:#97aaa1;--accent:#8fecbe;--card:#182725;--edge:#365247}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0c1514;color:var(--paper);font:500 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
@@ -259,7 +259,9 @@ body:not(.campaign-battle) .campaign-counts{display:none}
 body.campaign-battle .info .campaign-counts strong{color:#f7e5b9}
 #campaignBattleMessage:empty{display:none}
 #campaignBattleMessage{color:#ffd996;text-align:center}
-body.campaign-battle #campaignBattleHeroHealth{font-weight:750;color:#d9f0d4;min-width:66px;text-align:center}
+body.campaign-battle #campaignBattleHeroHealth{
+ font-weight:750;color:#d9f0d4;min-width:max-content;text-align:center
+}
 body.campaign-battle .fullscreen-button{min-height:44px;min-width:44px}
 body.campaign-battle .board{border-radius:12px;min-height:0}
 body.campaign-battle .campaign-manual-button[aria-pressed="true"]{background:#315e49;border-color:#b9e7a4}
@@ -291,9 +293,9 @@ body.campaign-battle .battle-outcome .tally{overflow-wrap:anywhere}
  #campaignBattleBanner button{padding:6px 7px}
  body.campaign-battle .board{border-radius:0}
 }
-@media(max-width:540px){
- body.campaign-battle #campaignBattleBanner{flex-wrap:wrap}
- #campaignBattleBanner strong{flex-basis:100%}
+@media(max-width:620px){
+ body.campaign-battle #campaignBattleTitle{position:absolute;width:1px;height:1px;clip-path:inset(50%);margin:0}
+ body.campaign-battle #campaignBattleHeroHealth{margin-right:auto;flex:1;text-align:left;font-size:12px}
 }
 @media(max-height:390px){
  body.campaign-battle .battle-outcome{padding:10px;gap:8px}
@@ -696,7 +698,8 @@ body.deployment-active .rail{display:none!important}
  <select id="terrainPreset" class="small-btn" aria-label="Battlefield terrain" title="Choose the battlefield terrain; changing terrain restarts this combat test">
  <option value="plain">🌾 Open plain</option>
  <option value="ridge">⛰️ Hill and ridge</option>
- <option value="forest">🌲 Forest</option>
+ <option value="forest">🌲 Woodland road</option>
+ <option value="woodedRidge">Wooded ridge and river ford</option>
  <option value="mud">🟤 Mud</option>
  <option value="river">🌊 Shallow river</option>
  <option value="rocks">🪨 Rock outcrop</option>
@@ -712,8 +715,10 @@ body.deployment-active .rail{display:none!important}
 <script src="battle-forge.js?v=4.22"></script>
 <script src="campaign-bandit-profiles.js?v=4.22"></script>
 <script src="battle-navigation.js?v=4.10.2"></script>
-<script src="battle-terrain.js?v=4.25"></script>
-<script src="battle-terrain-routing.js?v=4.25"></script>
+<script src="battle-terrain.js?v=4.27"></script>
+<script src="battle-obstacles.js?v=4.27"></script>
+<script src="battle-terrain-art.js?v=4.27"></script>
+<script src="battle-terrain-routing.js?v=4.27"></script>
 <script src="battle-tactics.js?v=4.25"></script>
 <script src="battle-deployment-ui.js?v=4.12" defer></script>
 <script>
@@ -805,7 +810,7 @@ function createPracticeSession(){
    const tier=tiers[index%tiers.length];
    return {faction:origin,tier,groupIndex:tier,slot:slotsByTier[tier]++};
   }),
-  terrainKind:['grass','forest','hills','marsh','river','desert','mountain','mixed'].includes(biome)?biome:'grass',
+  terrainKind:['grass','forest','hills','marsh','river','desert','mountain','mixed','woodedRidge'].includes(biome)?biome:'grass',
   mapSeed:practiceNumber('seed',0,0,49),playerMorale:65,level:1,
   heroWeapon,
   equipment:{weapon:heroWeapon?.baseWeapon||(['sword','axe','spear','bow'].includes(weapon)?weapon:'sword'),armor:'paddedArmor',shield:'roundShield',quiver:'quiver'},
@@ -830,7 +835,7 @@ if(!campaignMode){window.location.replace('index.html');return}
 if(!practiceMode)try{
  const result=JSON.parse(localStorage.getItem(battleResultKey)||'null');
  if(result?.sessionId===campaignSession.sessionId){
-  window.location.replace('index.html?battleReturn=1&v=4.26');return;
+  window.location.replace('index.html?battleReturn=1&v=4.27');return;
  }
 }catch(e){}
 let campaignReported=false,campaignControlMode='auto',heroPointer=null;
@@ -1025,19 +1030,34 @@ function updateHeroControl(s,dt){
  else if(target)s.faceAngle=Math.atan2(target.y-s.y,target.x-s.x);
  else if(mag)s.faceAngle=Math.atan2(my,mx);
  s.guardActive=!!s.shield&&guarding&&!s.attack&&s.guardBreak<=0&&s.stagger<=0&&s.stamina>3;
- const canShoot=hasRangedAmmo(s)&&dist>meleeThreatRange(s);
+ const aim=heroAimPoint(s,target);
+ const canShoot=aim&&(!target||dist>meleeThreatRange(s));
  s.meleeReady=!canShoot;
  if(s.guardActive){s.stamina=Math.max(0,s.stamina-dt*2.3);s.guardHold=0}
  if(!attacking||s.guardActive||s.stagger>0||!canShoot){
   s.rangedAim=0;s.rangedTargetId=null;
  }
  if(s.attack)advanceAttack(s,dt);
- else if(attacking&&target&&!s.guardActive&&s.stagger<=0){
+ else if(attacking&&!s.guardActive&&s.stagger<=0){
   if(canShoot){
-   if(!s.rangedAim)beginRangedAim(s,target,dist);
-   else advanceRangedAim(s,target,dt);
-  }else beginAttack(s,target);
+   if(!s.rangedAim)beginRangedAim(s,aim,Math.hypot(aim.x-s.x,aim.y-s.y),true);
+   else{
+    turnToward(s,Math.atan2(aim.y-s.y,aim.x-s.x),dt);
+    s.rangedAim=Math.max(0,s.rangedAim-dt);
+    if(s.rangedAim===0)launchProjectile(s,aim,true);
+   }
+  }else if(target)beginAttack(s,target);
  }
+}
+function heroAimPoint(s,target){
+ if(!hasRangedAmmo(s))return null;
+ const range=activeRangedProfile(s).range-12;
+ const point=heroPointer?{x:camera.x+heroPointer.x,y:camera.y+heroPointer.y}:
+  target||{x:s.x+Math.cos(s.faceAngle)*range,y:s.y+Math.sin(s.faceAngle)*range};
+ const dx=point.x-s.x,dy=point.y-s.y,distance=Math.hypot(dx,dy);
+ if(distance<=20||!heroPointer&&target&&distance>range)return null;
+ const scale=Math.min(1,range/distance);
+ return {x:s.x+dx*scale,y:s.y+dy*scale};
 }
 function nearestHeroThreat(hero){
  let target=null,dist=Infinity;
@@ -1247,7 +1267,7 @@ function separateDeploymentPositions(positions,kits){
  for(const [index,point] of positions.entries()){
   const mounted=['cavalry','horseArcher'].includes(kits[index].unitRole);
   const clearance=mounted?16:12;
-  const fits=position=>battleNavigation.segmentClear(position,position,battleRocks,clearance)&&
+  const fits=position=>obstaclePathClear(position,position,clearance)&&
    placed.every(other=>Math.hypot(other.x-position.x,other.y-position.y)>=(mounted||other.mounted?31:22));
   let position=point;
   if(!fits(point)){
@@ -1259,7 +1279,7 @@ function separateDeploymentPositions(positions,kits){
      if(fits(candidate)){position=candidate;break}
     }
    }
-   position=position||battleNavigation.projectPoint(point,battleRocks,{minX:24,minY:24,maxX:W-24,maxY:H-24},clearance)||point;
+   position=position||safeTerrainPoint(point,{minX:24,minY:24,maxX:W-24,maxY:H-24},clearance)||point;
   }
   positions[index]=position;placed.push({...position,mounted});
  }
@@ -1329,7 +1349,7 @@ function campaignReturn(){
  if(deployment.active){cancelDeployment();return}
  if(practiceMode){window.location.href='battle-practice.html?'+battleParams.toString();return}
  campaignRecord(battleOutcome);
- if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.26';
+ if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.27';
 }
 let realisticBattle=false,battleOutcome=null;
  let battleCollapseSince={friend:null,foe:null};
@@ -1707,7 +1727,10 @@ const shieldProfiles={
  }
  // Damage type is now part of each individual attack move.
 const gap=()=>clamp(W/17,23,29);
-function home(team){return {x:team==='friend'?clamp(W*.30,107,W*.39):clamp(W*.74,W*.65,W-90),y:H*.51};}
+function home(team){
+ return terrainField?.deployment?.[team]||
+  {x:team==='friend'?clamp(W*.30,107,W*.39):clamp(W*.74,W*.65,W-90),y:H*.51};
+}
 // All formation styles provide fifty unique slots; enemy formations stay as Block.
  function formation(team,cx,cy){
   const d=gap(),type=team==='friend'?formationType:enemyFormationType,positions=[];
@@ -1784,7 +1807,7 @@ function create(team,i,p){const discipline=team==='friend'?Math.round(27+rnd(i+1
 function createCommander(team){
   const h=home(team),rear=team==='friend'?-1:1;
   const post={x:clamp(h.x+rear*125,30,W-30),y:clamp(h.y-40,30,H-30)};
-  const position=battleNavigation.projectPoint(post,battleRocks,{minX:30,minY:30,maxX:W-30,maxY:H-30},12)||post;
+  const position=safeTerrainPoint(post,{minX:30,minY:30,maxX:W-30,maxY:H-30},12)||post;
   const c=create(team,50,position);
   Object.assign(c,{isCommander:true,unitRole:'infantry',weapon:'sword',
    shield:'round',armor:'mail',ranged:null,leadership:team==='friend'?84:76,
@@ -1927,7 +1950,7 @@ function populate(){
    title.title=title.textContent;
    document.querySelector('#campaignBattleHeroHealth').textContent='Hero '+Math.round(health)+'%';
    setCampaignControlMode('auto');
-   document.querySelector('#campaignBattleTerrain').textContent=terrainLabels[terrainPreset]+' · Map '+(Math.abs(campaignSession.mapSeed||0)%50+1)+'/50';
+   document.querySelector('#campaignBattleTerrain').textContent=terrainField.name||terrainLabels[terrainPreset];
   }
   commanderBrains.friend=newBrain(commanderBrains.friend.personality,commanderBrains.friend.intent,commanderBrains.friend.lineStyle);
   commanderBrains.foe=newBrain(commanderBrains.foe.personality,commanderBrains.foe.intent,commanderBrains.foe.lineStyle);
@@ -2268,10 +2291,10 @@ function decideCommander(team,dt){
    (!unit.squadReserve||tactical?.reserveReleased||urgent));
   const center=troopCenter(units,ownCenter);
   groups[role]={troops:units,count:units.length,center:units.length?
-   battleNavigation.projectPoint(center,battleRocks,bounds,role==='cavalry'||role==='horseArcher'?31:21)||center:center,
+   safeTerrainPoint(center,bounds,role==='cavalry'||role==='horseArcher'?31:21)||center:center,
    cohesion:tactical?.groups[role].cohesion??1};
  }
- const planCenter=battleNavigation.projectPoint(ownCenter,battleRocks,bounds,21)||ownCenter;
+ const planCenter=safeTerrainPoint(ownCenter,bounds,21)||ownCenter;
  const tactics=window.UABattleTactics.plan({field:terrainField,routing:terrainRouting,team,groups,ownCenter:planCenter,
   enemies,enemyCenter,phase,intent:brain.intent,personality:brain.personality,
   profileId:team==='foe'?campaignSession.banditProfileId:null,previous:brain.tactics});
@@ -2341,7 +2364,8 @@ function advanceTerrainMarches(dt){
    const preferred=Math.ceil(Math.sqrt(units.length*(role==='infantry'?2.8:2.1)));
    const width=point?.width??march.plan.destinationWidth??march.path[march.path.length-1].width;
    const columns=clamp(Math.floor((width-17)/spacing)+1||1,1,preferred);
-   const slots=units.map((unit,index)=>({unit,...marchSlot(march,index,units.length,columns,spacing,heading)}));
+   const position=(unit,index)=>safeFormationSlot(marchSlot(march,index,units.length,columns,spacing,heading),unit);
+   const slots=units.map((unit,index)=>({unit,...position(unit,index)}));
    // Keep the leading ranks together. A stuck straggler can catch up without
    // bricking the march, and a narrow approach pulls the line into deeper ranks.
    const close=slots.filter(slot=>Math.hypot(slot.x-slot.unit.x,slot.y-slot.unit.y)<spacing*1.7).length;
@@ -2359,7 +2383,7 @@ function advanceTerrainMarches(dt){
     const stat=combatLabStats(team);if(stat)stat.terrainPositions++;
    }
    for(const [index,unit] of units.entries()){
-    const slot=marchSlot(march,index,units.length,columns,spacing,heading);
+    const slot=position(unit,index);
     targets.set(unit,{...slot,heading,order:march.plan.order,settled:march.settled});
    }
   }
@@ -2515,7 +2539,7 @@ function findDeploymentPositions(troops,shape,point,occupied){
   for(const slot of slots){
    const position={unit:slot.unit,x:x+slot.x,y:y+slot.y,heading};
    const mounted=isCavalry(slot.unit);
-   if(battleNavigation&&!battleNavigation.segmentClear(position,position,battleRocks,mounted?15:11))return null;
+   if(battleNavigation&&!obstaclePathClear(position,position,mounted?15:11))return null;
    if(occupied.some(other=>{
     const spacing=mounted||isCavalry(other.unit||other)?32:20;
     return Math.hypot(position.x-other.x,position.y-other.y)<spacing;
@@ -2548,7 +2572,7 @@ function applyDeploymentPositions(positions){
 function layoutDeployment(){
  deployment.layoutValid=true;
  const hero=commanders.friend;
- const heroSpot=battleNavigation?.projectPoint(hero,battleRocks,deploymentZone(),11);
+ const heroSpot=safeTerrainPoint(hero,deploymentZone(),11);
  if(heroSpot)applyDeploymentPositions([{unit:hero,...heroSpot,heading:0}]);
  const occupied=[hero];
  const groups=Array.from(deployment.groups.values()).sort((a,b)=>Number(!!b.placement)-Number(!!a.placement));
@@ -2698,7 +2722,7 @@ function cancelDeployment(){
   updateDeploymentNotice('Could not return to the encounter. Check browser storage and try again.');
   return false;
  }
- window.location.href='index.html?battleReturn=1&v=4.26';
+ window.location.href='index.html?battleReturn=1&v=4.27';
  return true;
 }
 function assignNearbyFormationSlots(slots,center,shape){
@@ -2770,7 +2794,16 @@ function beginCampaignMarch(order,destination,group=selectedGroup){
   return {x:rock.x,y:rock.y,rx:rock.rx*scale,ry:rock.ry*scale};
  });
  const anchor=redirectSlots?from:battleNavigation.projectPoint(from,obstacles,bounds);
- const path=anchor&&battleNavigation.findPath(anchor,destination||anchor,obstacles,bounds);
+ let path=anchor&&battleNavigation.findPath(anchor,destination||anchor,obstacles,bounds);
+ if(path?.length&&destination&&terrainField.trees.length){
+  const start=safeTerrainPoint(anchor,bounds,11),end=safeTerrainPoint(path[path.length-1],bounds,11);
+  const route=start&&end&&terrainRouting.route(start,end,{clearance:11});
+  const refined=route?.waypoints;
+  const space=refined?.every((point,i)=>point.x>=bounds.minX&&point.x<=bounds.maxX&&
+   point.y>=bounds.minY&&point.y<=bounds.maxY&&
+   battleNavigation.segmentClear(i?refined[i-1]:anchor,point,obstacles));
+  if(space)path=refined;
+ }
  if(!path?.length){
   showBattleMessage('No room for this formation. Try a narrower shape.',3500);
   return false;
@@ -2821,7 +2854,17 @@ function advanceCampaignMarches(dt){
      slots.some(({unit})=>enemies.some(enemy=>Math.hypot(enemy.x-unit.x,enemy.y-unit.y)<75)))){
    campaignMarches.delete(group);continue;
   }
-  const ready=slots.every(({unit,x,y})=>unit.stagger<=0&&Math.hypot(unit.x-march.anchor.x-x,unit.y-march.anchor.y-y)<=4);
+  const slotPoint=({unit,x,y})=>safeFormationSlot({x:march.anchor.x+x,y:march.anchor.y+y},unit);
+  const ready=slots.every(slot=>{
+   const point=slotPoint(slot),unit=slot.unit;
+   const gap=Math.hypot(unit.x-point.x,unit.y-point.y);
+   if(unit.stagger>0)return false;
+   if(gap<=4)return true;
+   const mounted=isCavalry(unit),clearance=mounted?15:11;
+   const detouring=Math.hypot(point.x-march.anchor.x-slot.x,point.y-march.anchor.y-slot.y)>1||
+    !obstaclePathClear(unit,point,clearance);
+   return detouring&&gap<=(mounted?34:26);
+  });
   const speed=troopMarchSpeed*Math.min(...slots.map(({unit})=>terrainSpeed(unit)));
   let travel=speed*dt;
   if(ready)({slots,budget:travel}=turnCampaignMarch(march,slots,target,travel));
@@ -2831,7 +2874,7 @@ function advanceCampaignMarches(dt){
    if(distance<=travel){march.anchor={x:point.x,y:point.y};march.index++}
    else{march.anchor.x+=dx/distance*travel;march.anchor.y+=dy/distance*travel}
   }
-  for(const {unit,x,y} of slots)targets.set(unit,{x:march.anchor.x+x,y:march.anchor.y+y,speed,heading:march.heading});
+  for(const slot of slots)targets.set(slot.unit,{...slotPoint(slot),speed,heading:march.heading});
  }
  return targets;
 }
@@ -3923,20 +3966,21 @@ function moveMount(s,x,y,dt,mult=1){
 // Campaign and 50v50 practice use the same seeded field and tactics.
 const campaignTerrain={forest:'forest',taiga:'forest',rainforest:'forest',
  marsh:'mud',river:'river',hills:'ridge',mountain:'ridge',snow:'ridge',tundra:'ridge',
- desert:'rocks',scrub:'rocks',steppe:'plain',grass:'plain',sea:'river',mixed:'mixed'};
-let terrainPreset=campaignTerrain[campaignSession.terrainKind]||'plain';
-let terrainField,terrainRouting,terrainSurface,terrainZones=[];
-const terrainModes=['plain','ridge','forest','mud','river','rocks','mixed'];
-const terrainLabels={plain:'Open plain',ridge:'Hill and ridge',forest:'Forest',mud:'Muddy ground',river:'River and fords',rocks:'Rocky outcrop',mixed:'Mixed terrain'};
+ desert:'rocks',scrub:'rocks',steppe:'plain',grass:'plain',sea:'river',mixed:'mixed',woodedRidge:'woodedRidge'};
+let terrainPreset=campaignTerrain[campaignSession.terrainContext?.theme||campaignSession.terrainKind]||'plain';
+let terrainField,terrainRouting,terrainArt,battleObstacles;
+const terrainModes=['plain','ridge','forest','mud','river','rocks','mixed','woodedRidge'];
+const terrainLabels={plain:'Open valley',ridge:'Hill and ridge',forest:'Woodland',mud:'Muddy ground',river:'River and fords',rocks:'Rocky outcrop',mixed:'Mixed terrain',woodedRidge:'Wooded ridge and ford'};
 function setTerrain(preset){
  terrainPreset=terrainModes.includes(preset)?preset:'plain';
- const seed=Math.abs(Math.floor(campaignSession.mapSeed)||0)%50;
- terrainField=window.UABattleTerrain.create({width:W,height:H,preset:terrainPreset,seed,
-  approach:campaignSession.terrainApproach,road:campaignSession.terrainRoad});
+ const seed=Math.abs(Math.floor(campaignSession.mapSeed)||0);
+ const generated=window.UABattleTerrain.create({width:W,height:H,preset:terrainPreset,seed,
+  context:campaignSession.terrainContext,approach:campaignSession.terrainApproach,road:campaignSession.terrainRoad});
+ battleObstacles=window.UABattleObstacles.create(generated.obstacles);
+ terrainField={...generated,obstacleIndex:battleObstacles};
  terrainRouting=window.UABattleTerrainRouting.create(terrainField,battleNavigation);
- terrainZones=terrainField.zones;
+ terrainArt=window.UABattleTerrainArt.create(terrainField);
  battleRocks=terrainField.rocks;
- terrainSurface=null;
 }
 function terrainAt(x,y){return terrainField.sample(x,y)}
 function terrainSpeed(s,x=s.x,y=s.y){
@@ -3948,23 +3992,22 @@ function terrainFatigue(s,x=s.x,y=s.y){
  const a=terrainAt(x,y);
  return 1+a.mud*(isCavalry(s)?3.0:1.7)+a.water*(isCavalry(s)?3.8:2.2)+a.slope*.65;
 }
-// Return parametric first contact with an ellipse on a path (0..1).
-function ellipseHit(ax,ay,bx,by,z,extra=0){
- const rx=z.rx+extra,ry=z.ry+extra;
- const x=(ax-z.x)/rx,y=(ay-z.y)/ry;
- const dx=(bx-ax)/rx,dy=(by-ay)/ry;
- const A=dx*dx+dy*dy,B=2*(x*dx+y*dy),C=x*x+y*y-1;
- if(C<=0)return 0;
- if(A<1e-9)return null;
- const disc=B*B-4*A*C;
- if(disc<0)return null;
- const t=(-B-Math.sqrt(disc))/(2*A);
- return t>=0&&t<=1?t:null;
+function obstaclePathClear(from,to,clearance){
+ return battleNavigation.segmentClear(from,to,battleObstacles.along(from,to,clearance),clearance);
+}
+function safeTerrainPoint(point,bounds,clearance){
+ const bounded={x:clamp(point.x,bounds.minX,bounds.maxX),y:clamp(point.y,bounds.minY,bounds.maxY)};
+ const nearby=battleObstacles.near(bounded.x,bounded.y,clearance+34);
+ return battleNavigation.projectPoint(bounded,nearby,bounds,clearance);
+}
+function safeFormationSlot(point,unit){
+ const bounds={minX:16,minY:16,maxX:W-16,maxY:H-16};
+ return safeTerrainPoint(point,bounds,isCavalry(unit)?15:11)||{x:unit.x,y:unit.y};
 }
 function terrainSteer(s,x,y){return campaignRoutePoint(s,{x,y})}
 function campaignRoutePoint(unit,goal){
  const clearance=isCavalry(unit)?15:11;
- if(!battleRocks.length||battleNavigation.segmentClear(unit,goal,battleRocks,clearance)){
+ if(obstaclePathClear(unit,goal,clearance)){
   troopRoutes.delete(unit);
   return goal;
  }
@@ -3972,18 +4015,27 @@ function campaignRoutePoint(unit,goal){
  let route=troopRoutes.get(unit);
  const newGoal=!route||Math.hypot(route.goal.x-goal.x,route.goal.y-goal.y)>56;
  const waypoint=route?.path[route.index];
- const blocked=waypoint&&battleNavigation.segmentClear(unit,unit,battleRocks,clearance)&&
-  !battleNavigation.segmentClear(unit,waypoint,battleRocks,clearance);
- if((!route||t>=route.retryAt&&(newGoal||!route.path.length||blocked))&&routeBudget>0){
+ const blocked=waypoint&&obstaclePathClear(unit,unit,clearance)&&!obstaclePathClear(unit,waypoint,clearance);
+ if((!route||t>=route.retryAt&&(newGoal||route.index>=route.path.length||blocked))&&routeBudget>0){
   routeBudget--;
-  route={goal,path:battleNavigation.findPath(unit,goal,battleRocks,bounds,clearance),index:0,retryAt:t+.65};
+  const candidates=battleObstacles.along(unit,goal,clearance+105);
+  const nearby=candidates.length<=14?candidates:candidates.slice().sort((a,b)=>
+   Math.hypot(a.x-unit.x,a.y-unit.y)-Math.hypot(b.x-unit.x,b.y-unit.y)).slice(0,14);
+  let path=battleNavigation.findPath(unit,goal,nearby,bounds,clearance);
+  if(!path?.length||path.some((point,i)=>i&&!obstaclePathClear(path[i-1],point,clearance)||
+     !i&&obstaclePathClear(unit,unit,clearance)&&!obstaclePathClear(unit,point,clearance))){
+   const start=safeTerrainPoint(unit,bounds,clearance),end=safeTerrainPoint(goal,bounds,clearance);
+   const planned=start&&end?terrainRouting.route(start,end,{clearance})?.waypoints:null;
+   path=planned&&Math.hypot(unit.x-start.x,unit.y-start.y)>1?[start,...planned]:planned;
+  }
+  route={goal,path:path||[],index:0,retryAt:t+.65};
   troopRoutes.set(unit,route);
  }
  if(!route)return unit;
  while(route.index<route.path.length){
   const point=route.path[route.index],next=route.path[route.index+1];
   const distance=Math.hypot(point.x-unit.x,point.y-unit.y);
-  if(distance>=.5&&(distance>=3||!next||!battleNavigation.segmentClear(unit,next,battleRocks,clearance)))break;
+  if(distance>=.5&&(distance>=3||!next||!obstaclePathClear(unit,next,clearance)))break;
   route.index++;
  }
  if(route.index>=route.path.length){
@@ -3993,13 +4045,13 @@ function campaignRoutePoint(unit,goal){
  return route.path[route.index];
 }
 function terrainResolve(s,oldX,oldY,slide=false){
- for(const z of terrainZones){
-  if(z.kind!=='rock')continue;
-  const rx=z.rx+(isCavalry(s)?12:8),ry=z.ry+(isCavalry(s)?12:8);
+ const clearance=isCavalry(s)?12:8;
+ for(const z of battleObstacles.near(s.x,s.y,clearance+18)){
+  const rx=z.rx+clearance,ry=z.ry+clearance;
   const dx=(s.x-z.x)/rx,dy=(s.y-z.y)/ry;
   const d=Math.hypot(dx,dy);
   if(d<1){
-   // A solid outcrop cannot be crossed by a soldier or a horse.
+   // Keep the unit outside the solid trunk or rock while sliding around its edge.
    const ox=(oldX-z.x)/rx,oy=(oldY-z.y)/ry,od=Math.hypot(ox,oy);
    const canSlide=slide&&d>.001&&dx*ox+dy*oy>0;
    const nx=canSlide?dx/d:od>.001?ox/od:d>.001?dx/d:s.team==='friend'?-1:1;
@@ -4018,35 +4070,6 @@ function terrainRangedFactor(attacker,target){
     a.mud*.25+a.water*.35,.44,3.2),
    damage:clamp(1+advantage*.26-d.forest*.46-
     a.mud*.14-a.water*.19,.31,1.56)};
-}
-function drawTerrain(g){
- for(const z of terrainZones){
-  g.save();g.translate(z.x,z.y);g.scale(z.rx,z.ry);
-  const fill={hill:'#90a87f5b',forest:'#142f2399',mud:'#6654439e',water:'#598ba9a6',ford:'#a8b588bf',rock:'#697776ed'}[z.kind];
-  g.fillStyle=fill;g.strokeStyle=z.kind==='water'?'#a1cde8b6':z.kind==='ford'?'#e0deacaa':'#d0debf42';
-  g.lineWidth=1.5/Math.max(10,z.rx);g.beginPath();g.ellipse(0,0,1,1,0,0,Math.PI*2);g.fill();g.stroke();g.restore();
-  if(z.kind==='hill'){
-   for(let k=1;k<=3;k++){
-    g.beginPath();g.ellipse(z.x,z.y,z.rx*(1-k*.22),z.ry*(1-k*.22),0,0,Math.PI*2);
-    g.strokeStyle='#e5f0c44d';g.lineWidth=1.3;g.stroke();
-   }
-  }else if(z.kind==='forest'){
-   for(let k=0;k<22;k++){
-    const a=k*2.39996,r=Math.sqrt((k+.5)/23);
-    const x=z.x+Math.cos(a)*z.rx*r*.91,y=z.y+Math.sin(a)*z.ry*r*.91;
-    g.fillStyle='#316044c2';g.beginPath();g.arc(x,y,Math.min(10,z.rx*.10),0,Math.PI*2);g.fill();
-   }
-  }else if(z.kind==='rock'){
-   g.fillStyle='#a4b0a8c7';g.beginPath();g.ellipse(z.x-z.rx*.13,z.y-z.ry*.10,z.rx*.66,z.ry*.70,-.23,0,Math.PI*2);g.fill();
-  }else if(z.kind==='ford'){
-   g.strokeStyle='#f1dfacbd';g.lineWidth=2.4;g.setLineDash([9,8]);
-   g.beginPath();g.moveTo(z.x-z.rx*.87,z.y);g.lineTo(z.x+z.rx*.87,z.y);g.stroke();g.setLineDash([]);
-  }else if(z.kind==='water'){
-   g.strokeStyle='#cce8ed55';g.lineWidth=2;
-   for(let k=-2;k<=2;k++){g.beginPath();g.moveTo(z.x-z.rx*.70,z.y+k*z.ry*.27);
-    g.lineTo(z.x+z.rx*.64,z.y+k*z.ry*.27+4);g.stroke();}
-  }
- }
 }
 function approach(s,x,y,dt,mult=1){
  if(campaignMode&&!s.isCommander){
@@ -4157,7 +4180,7 @@ function projectileHeightAt(p,traveled){
 // Archers release above allied head height, so tightly packed friendly
 // ranks cannot swallow every shot during the first few steps of flight.
 // The arc still descends through enemy-height hitboxes near its landing point.
-function launchProjectile(s,target){
+function launchProjectile(s,target,manual=false){
  const profile=activeRangedProfile(s);
  if(!profile||!hasRangedAmmo(s)||s.dead||s.broken||!target||target.dead)return false;
  if(s.stamina<profile.stamina){s.rangedCooldown=.30;return false;}
@@ -4186,7 +4209,7 @@ function launchProjectile(s,target){
   (s.ranged==='horsebow'?(1.10+s.gallop*.48):1)*groundAim.scatter;
  const lateralError=(rnd(s.id*197+s.shotCount*139+41)-.5)*2*scatter;
  const angle=Math.atan2(predictedY-s.y,predictedX-s.x)+
-  Math.atan2(lateralError,targetDistance);
+  (manual?0:Math.atan2(lateralError,targetDistance));
  const ox=s.x+Math.cos(angle)*12,oy=s.y+Math.sin(angle)*12;
  const projectile={
   id:-(s.id*64+s.shotCount+1),shooter:s,shooterId:s.id,team:s.team,
@@ -4205,12 +4228,12 @@ function launchProjectile(s,target){
  const stats=combatLabStats(s.team);if(stats)stats.shots++;
  return true;
 }
-function beginRangedAim(s,target,dist){
+function beginRangedAim(s,target,dist,manual=false){
  const profile=activeRangedProfile(s);
  if(!profile||!hasRangedAmmo(s)||s.rangedCooldown>0||s.attack||s.stagger>0)return false;
- if(!target||dist>profile.range-(profile.forged?0:12)||dist<=meleeThreatRange(s))return false;
+ if(!target||dist>profile.range-(profile.forged?0:12)+.001||dist<=(manual?18:meleeThreatRange(s)))return false;
  if(s.stamina<profile.stamina+2)return false;
- if(!clearAimedShot(s,target)){
+ if(!manual&&!clearAimedShot(s,target)){
   target=replacementRangedTarget(s,null);
   if(!target){s.rangedCooldown=.32;return false}
  }
@@ -4220,11 +4243,12 @@ function beginRangedAim(s,target,dist){
  return true;
 }
 function clearAimedShot(shooter,target){
+ const loft=activeRangedProfile(shooter)?.loft??0;
  const cache=shooter.aimedSight;
- if(cache&&cache.id===target.id&&t<cache.until&&
+ if(cache&&cache.id===target.id&&cache.loft===loft&&t<cache.until&&
     Math.hypot(cache.x-shooter.x,cache.y-shooter.y)+Math.hypot(cache.tx-target.x,cache.ty-target.y)<18)return cache.clear;
- const clear=terrainRouting.clearShot(shooter,target);
- shooter.aimedSight={id:target.id,x:shooter.x,y:shooter.y,tx:target.x,ty:target.y,until:t+.21,clear};
+ const clear=terrainRouting.clearShot(shooter,target,{loft});
+ shooter.aimedSight={id:target.id,x:shooter.x,y:shooter.y,tx:target.x,ty:target.y,until:t+.21,loft,clear};
  return clear;
 }
 function isViableRangedTarget(s,e){
@@ -4312,20 +4336,15 @@ function updateProjectiles(dt){
    if(height>missileBodyHeight)continue;
    if(u<at){at=u;closest=other;}
   }
-  // Rock formations intercept low missiles. High-arcing shots may clear
-  // the outcrop, unlike flat javelins or descending bolts.
-  let stoneAt=Infinity;
-  for(const z of terrainZones){
-   if(z.kind!=='rock')continue;
-   const intercept=ellipseHit(x1,y1,x2,y2,z,1.5);
-   if(intercept!==null&&intercept<stoneAt&&
-      projectileHeightAt(p,p.traveled+travel*intercept)<42)
-    stoneAt=intercept;
-  }
-  if(stoneAt<at){
-   p.x=x1+dx*stoneAt;p.y=y1+dy*stoneAt;
-   groundedShots.push({x:p.x,y:p.y,angle:Math.atan2(p.vy,p.vx),
-    kind:p.kind,life:1.7});
+  const collision=battleObstacles.hit({x:x1,y:y1},{x:x2,y:y2},
+   fraction=>projectileHeightAt(p,p.traveled+travel*fraction));
+  if(collision&&collision.t<at){
+   const contact=collision.t;
+   p.x=x1+dx*contact;p.y=y1+dy*contact;
+   const lodged=collision.object.kind==='tree'&&p.kind!=='rock';
+   const height=projectileHeightAt(p,p.traveled+travel*contact);
+   groundedShots.push({x:p.x,y:p.y-(lodged?height*.34:0),angle:Math.atan2(p.vy,p.vx),
+    kind:p.kind,life:lodged?7:1.7,lodged});
    if(groundedShots.length>125)groundedShots.splice(0,groundedShots.length-125);
    const stat=combatLabStats(p.team);if(stat){stat.rangedMisses++;stat.terrainBlocks++;}
    continue;
@@ -4368,9 +4387,12 @@ function drawRangedProjectiles(ctx,shots,landed=groundedShots){
   const profile=rangedProfiles[p.kind];if(!profile)continue;
   if(p.kind==='rock'){ctx.save();ctx.globalAlpha=clamp(p.life/1.7,0,1)*.7;ctx.fillStyle=profile.color;ctx.beginPath();ctx.arc(p.x,p.y,3.3,0,Math.PI*2);ctx.fill();ctx.restore();continue}
   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.angle);
-  ctx.globalAlpha=clamp(p.life/1.7,0,1)*.58;
-  ctx.strokeStyle=profile.color;ctx.lineWidth=p.kind==='javelin'?2:1.3;
-  ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(5,0);ctx.stroke();
+  ctx.globalAlpha=clamp(p.life/1.7,0,1)*(p.lodged?.94:.58);
+  ctx.strokeStyle=p.lodged?'#f5dba3':profile.color;ctx.lineWidth=p.kind==='javelin'?2:1.3;
+  ctx.beginPath();ctx.moveTo(p.lodged?-13:-6,0);ctx.lineTo(p.lodged?1:5,0);ctx.stroke();
+  if(p.lodged){
+   ctx.beginPath();ctx.moveTo(-12,-3);ctx.lineTo(-8,0);ctx.lineTo(-12,3);ctx.stroke();
+  }
   ctx.restore();
  }
  for(const p of shots){
@@ -4788,24 +4810,7 @@ function drawCommanderTerrainPlans(){
  ctx.beginPath();ctx.arc(objective.x,objective.y,(battlefieldOverview?6:22)/scale,0,Math.PI*2);ctx.stroke();
  ctx.restore();
 }
-function battlefieldTexture(){
- if(terrainSurface)return terrainSurface;
- const layer=document.createElement('canvas');
- layer.width=Math.ceil(W*.6);layer.height=Math.ceil(H*.6);
- const g=layer.getContext('2d');
- g.scale(layer.width/W,layer.height/H);
- const gradient=g.createLinearGradient(0,0,W,H);
- gradient.addColorStop(0,'#355746');gradient.addColorStop(.45,'#29483a');gradient.addColorStop(1,'#244538');
- g.fillStyle=gradient;g.fillRect(0,0,W,H);
- g.beginPath();
- for(let x=.5;x<=W;x+=cell){g.moveTo(x,0);g.lineTo(x,H)}
- for(let y=.5;y<=H;y+=cell){g.moveTo(0,y);g.lineTo(W,y)}
- g.lineWidth=.7;g.strokeStyle='#c3e2b222';g.stroke();
- drawTerrain(g);
- terrainSurface=layer;
- return layer;
-}
-function background(){ctx.drawImage(battlefieldTexture(),0,0,W,H)}
+function background(){terrainArt.ground(ctx)}
 function weaponPose(s){
  const w=meleeWeaponProfile(s),a=s.attack;
  if(!a)return {angle:s.faceAngle,length:w.reach*(isPolearm(s)?.83:.62)};
@@ -5024,21 +5029,20 @@ function battlefieldPoint(clientX,clientY){
 }
 function drawOverview(){
  const scale=overviewTransform().scale;
- const fontSize=10/scale;
- ctx.font='700 '+fontSize+'px system-ui';
- ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineWidth=3/scale;
- for(const feature of terrainField.features){
-  if(!['ford','crest'].includes(feature.type))continue;
-  const label=feature.type==='ford'?'Ford':'Ridge';
-  ctx.strokeStyle='#172c25';ctx.strokeText(label,feature.x,feature.y-10/scale);
-  ctx.fillStyle=feature.type==='ford'?'#f1ddae':'#e7edd3';ctx.fillText(label,feature.x,feature.y-10/scale);
- }
  for(const team of ['foe','friend']){
   ctx.fillStyle=team==='friend'?'#6be7b0':'#f0847b';
   for(const unit of members(team)){
    if(unit.dead||unit.routed)continue;
    ctx.beginPath();ctx.arc(unit.x,unit.y,(unit.isCommander?4:2)/scale,0,Math.PI*2);ctx.fill();
   }
+ }
+ ctx.font='700 '+10/scale+'px system-ui';
+ ctx.textAlign='center';ctx.textBaseline='bottom';ctx.lineWidth=3/scale;
+ for(const feature of terrainField.features){
+  if(!['ford','crest'].includes(feature.type))continue;
+  const label=feature.type==='ford'?'Ford':'Ridge',line=feature.y-10/scale;
+  ctx.strokeStyle='#172c25';ctx.strokeText(label,feature.x,line);
+  ctx.fillStyle=feature.type==='ford'?'#f1ddae':'#e7edd3';ctx.fillText(label,feature.x,line);
  }
 }
 function draw(){
@@ -5049,7 +5053,7 @@ function draw(){
   const view=overviewTransform();
   ctx.translate(view.x,view.y);ctx.scale(view.scale,view.scale);
  }else ctx.translate(-camera.x,-camera.y);
- background();drawCommanderTerrainPlans();if(marker){const age=t-marker.when;if(age<1.3){ctx.beginPath();ctx.arc(marker.x,marker.y,14+age*11,0,2*Math.PI);ctx.strokeStyle='rgba(211,255,218,'+(1-age/1.3)*.6+')';ctx.lineWidth=2;ctx.stroke();}else marker=null;}
+ background();if(battlefieldOverview)terrainArt.canopies(ctx,[],true);drawCommanderTerrainPlans();if(marker){const age=t-marker.when;if(age<1.3){ctx.beginPath();ctx.arc(marker.x,marker.y,14+age*11,0,2*Math.PI);ctx.strokeStyle='rgba(211,255,218,'+(1-age/1.3)*.6+')';ctx.lineWidth=2;ctx.stroke();}else marker=null;}
  if(deployment.active){
   const zone=deploymentZone(),width=zone.maxX-zone.minX,height=zone.maxY-zone.minY;
   ctx.save();
@@ -5063,6 +5067,8 @@ function draw(){
  // Selection means selected soldiers are highlighted, but never hides their stats or swords.
  for(const s of foes)drawUnit(s);for(const s of friends)drawUnit(s);
  for(const team of ['foe','friend'])if(commanders[team])drawUnit(commanders[team]);
+ const unitCanopyView={x:camera.x,y:camera.y,width:VW,height:VH};
+ terrainArt.canopies(ctx,[...foes,...friends,commanders.friend,commanders.foe].filter(unit=>unit&&!unit.dead),false,unitCanopyView);
  drawRangedProjectiles(ctx,projectiles);
  for(const sl of slashes){
   ctx.save();ctx.translate(sl.x,sl.y);ctx.rotate(sl.a);
@@ -5093,15 +5099,8 @@ function drawMinimap(){
   mctx.clearRect(0,0,mw,mh);
   mctx.fillStyle='#152b24';mctx.fillRect(0,0,mw,mh);
   mctx.strokeStyle='#6e957d';mctx.lineWidth=2;mctx.strokeRect(1,1,mw-2,mh-2);
-  // Terrain also appears on the strategic minimap, so the General can
-  // identify slopes, cover and obstacles before issuing a formation order.
-  for(const z of terrainZones){
-   mctx.fillStyle={hill:'#9fc38695',forest:'#28664aaa',mud:'#78644caa',
-    water:'#65a8ceae',ford:'#d7c88dcf',rock:'#bdc3c0e0'}[z.kind]||'#627d65';
-   mctx.beginPath();
-   mctx.ellipse(z.x/W*mw,z.y/H*mh,Math.max(2,z.rx/W*mw),
-    Math.max(2,z.ry/H*mh),0,0,Math.PI*2);mctx.fill();
-  }
+   mctx.save();mctx.scale(mw/W,mh/H);terrainArt.ground(mctx);
+   terrainArt.canopies(mctx,[],true);mctx.restore();
   for(const team of ['friend','foe']){
    const brain=commanderBrains[team],pos=brain?.terrainPlan;
    if(!pos||!['seizeGround','holdGround','guardCrossing'].includes(brain.phase))continue;
@@ -5166,9 +5165,11 @@ function frame(ts){
    if(!canAct&&campaignControlMode==='manual')setCampaignControlMode('auto');
    const health=document.querySelector('#campaignBattleHeroHealth');
    const shortStatus=hero.campaignWithdrew?'Withdrew':hero.dead?'Hero down':!canAct?'Hero routing':
-    'Hero '+Math.round(Math.max(0,hero.hp)/Math.max(1,hero.maxHp)*100)+'%'+
-     (campaignControlMode==='auto'&&hero.campaignStance?' · '+hero.campaignStance:'');
+    'Hero '+Math.round(Math.max(0,hero.hp)/Math.max(1,hero.maxHp)*100)+'%';
+   const healthDetail=campaignControlMode==='auto'&&hero.campaignStance?
+    shortStatus+' · '+hero.campaignStance:shortStatus;
    if(health.textContent!==shortStatus)health.textContent=shortStatus;
+   if(health.title!==healthDetail)health.title=healthDetail;
   }
   camera.x=clamp(camera.x,0,Math.max(0,W-VW));
   camera.y=clamp(camera.y,0,Math.max(0,H-VH));
@@ -5341,7 +5342,7 @@ document.addEventListener('visibilitychange',clearHeroInput);
 if(portrait.addEventListener)portrait.addEventListener('change',clearHeroInput);
 else portrait.addListener?.(clearHeroInput);
 function trackHeroAim(e){
- if(!canControlHero()||e.pointerType==='touch')return;
+ if(!canControlHero())return;
  const rect=canvas.getBoundingClientRect();
  heroPointer={x:e.clientX-rect.left,y:e.clientY-rect.top};
 }

@@ -82,7 +82,7 @@ Recruit by quantity, train troops in tactical battles, and promote fit survivors
 
 ## V4.10.3 — Shared campaign and practice battles
 
-- Classic 50v50 opens a practice setup for the campaign battle engine. Configure both forces or start with 50 troops per side, choose terrain and a map, and replay the scenario.
+- Classic 50v50 opens a practice setup for the campaign battle engine. Configure both forces or start with 50 troops per side, choose a terrain and seed, and replay the scenario.
 - Both modes show the same Select, Formation, Attack, Defend, Stop and Retreat buttons on the field. The Orders panel also lets you select troop groups and set the AI commander's personality, directive and infantry doctrine.
 - Allied troops can stand closer in formation. Stationary allies give way to troops moving under orders. Weapon reach and hit detection use the existing combat rules.
 - Practice runs without campaign storage. The original Classic sandbox is available from the setup page and the Six-Arena Battle Lab remains available.
@@ -90,7 +90,7 @@ Recruit by quantity, train troops in tactical battles, and promote fit survivors
 ## V4.10.2 — Battle speed, rock routing and formation movement
 
 - Use the 1×, 2× or 3× buttons in the battle header. Every campaign battle starts at 1×.
-- Troops find routes around solid rocks and use a common movement speed on the same terrain.
+- Troops route around tree trunks and rocks. AI formations narrow on tight approaches, and ordered formations recover their assigned spacing in the clear.
 - In **Orders**, choose a formation, then **Move here** and tap the battlefield. The group forms up, follows a shared route, and holds its shape at the destination. **Advance** keeps the formation until the troops enter combat.
 
 ## V4.10.1 — Hero survival and fullscreen
@@ -154,7 +154,7 @@ Recruit by quantity, train troops in tactical battles, and promote fit survivors
 ## V4.4 — Character growth, markets and hands-on campaign battles
 
 - **Choose how to fight.** Campaign battles start in automatic mode, where your hero uses the battle AI. Switch to Manual at any time to move with WASD or the on-screen phone controls, hold attack, guard, and throw stones from an equipped pouch. Campaign battles do not expose stress tests, training switches, or other balance tools; Classic and Lab remain the test modes.
-- **50 generated battlefields.** Each campaign encounter picks one of 50 seeded layouts for its local biome. Plains, ridges, forests, mud, rivers, rocky ground and mixed country place tactical terrain that changes movement, cover, collision and combat.
+- **Generated open-field battles.** The ground, woods, roads and rivers around a campaign encounter shape the battlefield. The parties’ approach determines how that landscape sits between their lines. Practice offers repeatable seeds for wooded ridges, woodland roads, open valleys and other terrain. Tree trunks and rocks affect movement and intercept missiles, and tree crowns fade around nearby soldiers.
 - **Character progression and gear.** Existing characters gain compatible defaults for strength, agility, tactics and leadership, plus four equipment slots, arrows, stones and provisions. XP grants levels and stat points. Town shops sell weapons, armor, shields, quivers, arrows and stones; battle loot can add equipment and supplies. Bow and rock pouch choices carry into battle, and ammunition spent returns to the campaign inventory.
 - **Town visits pause the world.** Entering a settlement opens its service and market screen and pauses campaign time. Campaign time offers pause and 1×, 2× and 4× controls; roaming parties only move as the player travels. A compact time bar and larger touch targets support phones.
 - **Existing campaign flow remains.** Pursuit, encounter conversations, troop casualties, survivors, rewards and local saves continue to use the existing V4.x campaign storage. Classic and Lab pages are unchanged.
