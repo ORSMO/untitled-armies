@@ -485,7 +485,11 @@ function travelTo(x,y,targetId,landmarkId=null){
   notify(barrier==='river'?'Cross the river at a bridge or ford.':barrier==='ridge'?'Take a road through a mountain pass.':'The water blocks travel here.');
   return;
  }
- const route=W.findPath(state.player.x,state.player.y,x,y);
+ const current=state.path[state.path.length-1];
+ if(current&&state.pathIndex<state.path.length&&state.followPartyId===null&&
+    state.targetSettlement===(targetId??null)&&state.targetLandmark===landmarkId&&
+    dist(current.x,current.y,x,y)<3)return;
+ const route=W.findTravelPath(state.player.x,state.player.y,x,y);
  if(!route.length){notify('No traversable route found.');return}
  stopWaiting();
  state.path=route;state.pathIndex=0;state.targetSettlement=targetId==null?null:targetId;
@@ -494,7 +498,11 @@ function travelTo(x,y,targetId,landmarkId=null){
  if(state.pausedManual)notify('Route set. Resume time to travel.');
  else if(targetId!=null)notify('Traveling to '+S[targetId].name+' · '+PLACE_ROLES.get(placeRoles,targetId).title);
  else if(landmarkId!=null)notify('Traveling to '+(landmarkAt(landmarkId)?.name||'the selected landmark')+'.');
- else notify('Travel route set · '+Math.round(route.length*W.TILE/100)/10+' leagues approximately.');
+ else{
+  let length=0,from=state.player;
+  for(const point of route){length+=dist(from.x,from.y,point.x,point.y);from=point}
+  notify('Travel route set · '+(length/1000).toFixed(1)+' leagues approximately.');
+ }
  refreshUI();
 }
 function partyName(p){
@@ -515,6 +523,7 @@ function followParty(id,escort=false){
  if(!state||menuOpen)return;
  const party=state.parties.find(p=>p.id===id&&p.active);
  if(!party&&!state.nobleParties.has(id)){notify('That party is no longer on the roads.');return}
+ if(state.followPartyId===id&&state.escortPartyId===(escort?id:null))return;
  stopWaiting();
  state.followPartyId=id;state.escortPartyId=escort?id:null;
  state.followRouteTarget=null;state.followRepath=0;state.targetSettlement=null;state.targetLandmark=null;state.path=[];state.pathIndex=0;
@@ -539,7 +548,8 @@ function updateFollow(dt){
  if(meetFollowedParty(party))return;
  const player=state.player,previous=state.followRouteTarget;
  const destination={x:party.x,y:party.y};
- const direct=withinReach(player,party,W.TILE*5);
+ const direct=dist(player.x,player.y,party.x,party.y)<=W.TILE*5&&
+  Number.isFinite(W.travelSegmentCost(player.x,player.y,party.x,party.y));
  if(direct){
   // Steering to the live position avoids circling the center of the target's tile.
   const closeEscort=state.escortPartyId===party.id&&withinReach(player,party,ESCORT_GAP);
@@ -551,12 +561,10 @@ function updateFollow(dt){
  if(state.followRepath>0)return;
  const moving=state.pathIndex<state.path.length;
  if(moving&&previous&&dist(previous.x,previous.y,party.x,party.y)<W.TILE*1.5)return;
- const route=W.findPath(player.x,player.y,party.x,party.y);
+ const route=W.findTravelPath(player.x,player.y,party.x,party.y);
  state.followRepath=route.length?.65:1.25;
  if(route.length){
-  const next=route[1];
-  // When the next tile is straight ahead, keep advancing on a replan.
-  state.pathIndex=next&&(route[0].x===next.x||route[0].y===next.y)&&W.travelLine(player.x,player.y,next.x,next.y)?1:0;
+  state.pathIndex=0;
   state.path=route;state.followRouteTarget=destination;
  }else if(!moving&&previous!==false){
   state.followRouteTarget=false;
@@ -928,11 +936,11 @@ function stepTravel(dt){
  let traversed=0;
  while(budget>0&&state.pathIndex<state.path.length){
   const next=state.path[state.pathIndex],d=dist(p.x,p.y,next.x,next.y);
-  if(d<2){state.pathIndex++;continue}
+  if(d<.001){state.pathIndex++;continue}
   const delta=Math.min(d,budget),x=p.x+(next.x-p.x)/d*delta,y=p.y+(next.y-p.y)/d*delta;
   if(!W.isPassable(x,y)){state.path=[];state.pathIndex=0;notify('The road ahead is blocked.');break}
   p.x=x;p.y=y;traversed+=delta;budget-=delta;
-  if(delta>=d-1)state.pathIndex++;else break;
+  if(delta>=d)state.pathIndex++;else break;
  }
  if(traversed)advanceTime(traversed);
  if(state.followPartyId!=null&&meetFollowedParty(state.parties.find(party=>party.id===state.followPartyId)))return;
@@ -2064,7 +2072,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   try{localStorage.removeItem('ua-campaign-battle-session-v1')}catch(e){}
   notify('Browser storage is needed for campaign battles.');return;
  }
- window.location.href='campaign-battle.html?campaign=1&v=4.25'+(deploymentPlanner?'&deploy=1':'');
+ window.location.href='campaign-battle.html?campaign=1&v=4.26'+(deploymentPlanner?'&deploy=1':'');
 }
 function skirmish(id,deploymentPlanner=false){
  const party=state?.parties.find(p=>p.id===id&&p.active);
@@ -2312,8 +2320,8 @@ function mapTarget(local){
  }
  return hit;
 }
-function chooseSelection(point,hit=mapTarget(point)){
- const world=toWorld(point.x,point.y),x=clamp(world.x,0,W.WIDTH),y=clamp(world.y,0,W.HEIGHT);
+function chooseSelection(point,hit=mapTarget(point),world=toWorld(point.x,point.y)){
+ const x=clamp(world.x,0,W.WIDTH),y=clamp(world.y,0,W.HEIGHT);
  selected=hit||{type:'land',x,y};inspectorDirty=true;
  if(hit?.type==='settlement'){const site=S[hit.id];travelTo(site.x,site.y,site.id)}
  else if(hit?.type==='party')followParty(hit.id);
@@ -3542,7 +3550,8 @@ function mapPinchBounds(){
  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.max(1,dist(a.x,a.y,b.x,b.y))};
 }
 function startMapDrag(point,moved,tapRadius=7){
- drag={...point,cx:camera.x,cy:camera.y,moved,tapRadius,hit:moved?null:mapTarget(point)};
+ drag={...point,cx:camera.x,cy:camera.y,moved,tapRadius,
+  hit:moved?null:mapTarget(point),world:moved?null:toWorld(point.x,point.y)};
 }
 canvas.addEventListener('pointerdown',event=>{
  if(!state||menuOpen||event.button!==0||mapPointers.size>=2)return;
@@ -3587,7 +3596,7 @@ function finishMapPointer(event){
  const point=mapPoint(event);
  if(dist(point.x,point.y,start.x,start.y)>start.tapRadius)return;
  // Resolve the marker from the beginning of the tap, even if it moved while held.
- chooseSelection(point,start.hit);
+ chooseSelection(point,start.hit,start.world);
  refreshUI();
 }
 canvas.addEventListener('pointerup',finishMapPointer);

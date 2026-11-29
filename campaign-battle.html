@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0e1816">
-<title>Untitled Armies — Battle · V4.25</title>
+<title>Untitled Armies — Battle · V4.26</title>
 <style>
 :root{color-scheme:dark;--paper:#ecf5e6;--muted:#97aaa1;--accent:#8fecbe;--card:#182725;--edge:#365247}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0c1514;color:var(--paper);font:500 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
@@ -830,7 +830,7 @@ if(!campaignMode){window.location.replace('index.html');return}
 if(!practiceMode)try{
  const result=JSON.parse(localStorage.getItem(battleResultKey)||'null');
  if(result?.sessionId===campaignSession.sessionId){
-  window.location.replace('index.html?battleReturn=1&v=4.25');return;
+  window.location.replace('index.html?battleReturn=1&v=4.26');return;
  }
 }catch(e){}
 let campaignReported=false,campaignControlMode='auto',heroPointer=null;
@@ -1329,7 +1329,7 @@ function campaignReturn(){
  if(deployment.active){cancelDeployment();return}
  if(practiceMode){window.location.href='battle-practice.html?'+battleParams.toString();return}
  campaignRecord(battleOutcome);
- if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.25';
+ if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.26';
 }
 let realisticBattle=false,battleOutcome=null;
  let battleCollapseSince={friend:null,foe:null};
@@ -2698,7 +2698,7 @@ function cancelDeployment(){
   updateDeploymentNotice('Could not return to the encounter. Check browser storage and try again.');
   return false;
  }
- window.location.href='index.html?battleReturn=1&v=4.25';
+ window.location.href='index.html?battleReturn=1&v=4.26';
  return true;
 }
 function assignNearbyFormationSlots(slots,center,shape){
@@ -2733,38 +2733,60 @@ function formationBounds(slots){
   maxY:H-margin-Math.max(...slots.map(slot=>slot.y))
  };
 }
+function campaignRedirectSlots(march,group,shape,troops){
+ if(!march||march.shape!==shape||generalOrders[group]!==march.order||
+    (march.order!=='move'&&march.order!=='form'))return null;
+ const active=new Set(troops.filter(unit=>marchingGroup(unit)===group));
+ // A whole-army order also recalls independently commanded troops.
+ if(!active.size||(group==='all'&&active.size!==troops.length))return null;
+ const slots=march.slots.filter(({unit})=>active.has(unit));
+ return slots.length===active.size?slots:null;
+}
 function beginCampaignMarch(order,destination,group=selectedGroup){
  const troops=friends.filter(unit=>marchReadyTroop(unit)&&(group==='all'||(group==='reserve'?unit.squadReserve:unit.unitRole===group)));
  if(!troops.length||!battleNavigation)return false;
- const from=troopCenter(troops,home('friend'));
  const shape=campaignFormations.get(group)||'current';
- if(isWall(shape)&&troops.filter(unit=>hasWallEquipment(unit,shape)).length<2){
+ const previous=campaignMarches.get(group);
+ const redirectSlots=order==='move'&&destination?campaignRedirectSlots(previous,group,shape,troops):null;
+ if(redirectSlots&&previous.destination&&Math.hypot(destination.x-previous.destination.x,destination.y-previous.destination.y)<=10){
+  const end=previous.path[previous.path.length-1];
+  marker={x:end.x,y:end.y,when:t};
+  return true;
+ }
+ if(!redirectSlots&&isWall(shape)&&troops.filter(unit=>hasWallEquipment(unit,shape)).length<2){
   showBattleMessage(shape==='shieldwall'?'Select at least two infantry with shields.':'Select at least two infantry with spears or pikes.',4000);
   return false;
  }
- const previous=campaignMarches.get(group)?.heading??0;
- const enemies=formationEnemies();
- const heading=formationHeading(from,enemies.length?troopCenter(enemies,home('foe')):null,previous);
- const slots=rotateFormationSlots(campaignFormationSlots(troops,shape,from),heading-(shape==='current'?previous:0));
- const bounds=formationBounds(slots);
+ const from=redirectSlots?previous.anchor:troopCenter(troops,home('friend'));
+ const previousHeading=previous?.heading??0;
+ const enemies=redirectSlots?[]:formationEnemies();
+ const heading=redirectSlots?previousHeading:formationHeading(from,enemies.length?troopCenter(enemies,home('foe')):null,previousHeading);
+ const slots=redirectSlots?previous.slots:rotateFormationSlots(campaignFormationSlots(troops,shape,from),heading-(shape==='current'?previousHeading:0));
+ const bounds=formationBounds(redirectSlots||slots);
  // Leave enough clearance for every slot as the group follows the route.
- const radius=Math.max(...slots.map(slot=>Math.hypot(slot.x,slot.y)));
- const obstacles=battleRocks.map(rock=>{
+ const radius=redirectSlots?previous.radius:Math.max(...slots.map(slot=>Math.hypot(slot.x,slot.y)));
+ const obstacles=redirectSlots?previous.obstacles:battleRocks.map(rock=>{
   const scale=1+(radius+16)/Math.min(rock.rx,rock.ry);
   return {x:rock.x,y:rock.y,rx:rock.rx*scale,ry:rock.ry*scale};
  });
- const anchor=battleNavigation.projectPoint(from,obstacles,bounds);
+ const anchor=redirectSlots?from:battleNavigation.projectPoint(from,obstacles,bounds);
  const path=anchor&&battleNavigation.findPath(anchor,destination||anchor,obstacles,bounds);
  if(!path?.length){
   showBattleMessage('No room for this formation. Try a narrower shape.',3500);
   return false;
  }
- if(shape!=='current')assignNearbyFormationSlots(slots,anchor,shape);
- if(group==='all'){
-  campaignMarches.clear();
-  generalOrders={all:order,infantry:null,archer:null,cavalry:null,horseArcher:null,reserve:null};
- }else generalOrders[group]=order;
- campaignMarches.set(group,{order,anchor,path,index:0,slots,heading,radius});
+ const target=destination?{x:destination.x,y:destination.y}:null;
+ if(redirectSlots){
+  Object.assign(previous,{order,path,index:0,destination:target});
+  generalOrders[group]=order;
+ }else{
+  if(shape!=='current')assignNearbyFormationSlots(slots,anchor,shape);
+  if(group==='all'){
+   campaignMarches.clear();
+   generalOrders={all:order,infantry:null,archer:null,cavalry:null,horseArcher:null,reserve:null};
+  }else generalOrders[group]=order;
+  campaignMarches.set(group,{order,shape,anchor,path,index:0,slots,heading,radius,obstacles,destination:target});
+ }
  nextEngagementPlan=0;
  const end=path[path.length-1];
  if(destination)marker={x:end.x,y:end.y,when:t};
