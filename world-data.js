@@ -386,6 +386,56 @@ function findTilePath(startX,startY,endX,endY,roadMode=false){
 function findPath(sx,sy,ex,ey){
  return findTilePath(sx,sy,ex,ey,false).map(i=>({x:(i%COLS+.5)*TILE,y:(((i/COLS)|0)+.5)*TILE}));
 }
+// Traverse the exact tile boundaries so a straight path cannot skim
+// through a blocked bank or a closed diagonal corner.
+function travelSegmentCost(ax,ay,bx,by){
+ let x=Math.floor(ax/TILE),y=Math.floor(ay/TILE);
+ const endX=Math.floor(bx/TILE),endY=Math.floor(by/TILE);
+ if(!walkable(x,y)||!walkable(endX,endY))return Infinity;
+ const dx=bx-ax,dy=by-ay,length=Math.hypot(dx,dy);
+ const stepX=Math.sign(dx),stepY=Math.sign(dy);
+ let time=0,cost=0;
+ while(x!==endX||y!==endY){
+  const crossX=x===endX?Infinity:((x+(stepX>0?1:0))*TILE-ax)/dx;
+  const crossY=y===endY?Infinity:((y+(stepY>0?1:0))*TILE-ay)/dy;
+  const next=Math.min(crossX,crossY);
+  cost+=length*(next-time)/tileWalkingSpeed(tileIndex(x,y));time=next;
+  if(Math.abs(crossX-crossY)<1e-10){
+   if(!diagonalOpen(x,y,stepX,stepY))return Infinity;
+   x+=stepX;y+=stepY;
+  }else if(crossX<crossY)x+=stepX;
+  else y+=stepY;
+  if(!walkable(x,y))return Infinity;
+ }
+ return cost+length*(1-time)/tileWalkingSpeed(tileIndex(x,y));
+}
+function findTravelPath(sx,sy,ex,ey){
+ const direct=travelSegmentCost(sx,sy,ex,ey);
+ if(Number.isFinite(direct)&&Math.hypot(ex-sx,ey-sy)<=TILE*8)return [{x:ex,y:ey}];
+ const path=findPath(sx,sy,ex,ey);
+ if(!path.length)return Number.isFinite(direct)?[{x:ex,y:ey}]:[];
+ const end=path[path.length-1];
+ if(Number.isFinite(travelSegmentCost(end.x,end.y,ex,ey)))path.push({x:ex,y:ey});
+ const points=[{x:sx,y:sy},...path],costs=[0];
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i];
+  costs.push(costs[i-1]+travelSegmentCost(a.x,a.y,b.x,b.y));
+ }
+ // Keep helpful roads and detours. Remove tile-center turns when a straight
+ // segment is safe and takes approximately the same time.
+ if(Number.isFinite(direct)&&direct<=costs[costs.length-1]*1.07)return [{x:ex,y:ey}];
+ const route=[];
+ for(let i=0;i<points.length-1;){
+  const start=points[i];
+  let next=i+1;
+  for(let j=Math.min(points.length-1,i+12);j>next;j--){
+   const p=points[j],cost=travelSegmentCost(start.x,start.y,p.x,p.y);
+   if(Number.isFinite(cost)&&cost<=1.07*(costs[j]-costs[i])){next=j;break}
+  }
+  route.push(points[next]);i=next;
+ }
+ return route;
+}
 function perpendicularDistance(p,a,b){
  const vx=b.x-a.x,vy=b.y-a.y;
  const t=clamp(((p.x-a.x)*vx+(p.y-a.y)*vy)/(vx*vx+vy*vy||1),0,1);
@@ -825,10 +875,10 @@ if(extraSettlements.length){
   x:pass.x,y:pass.y,faction:factionAt(pass.x,pass.y)});
  addRoadsideLandmarks();
 }
+function tileWalkingSpeed(id){return (roads[id]?1.44:1)/Math.sqrt(biomeCost[tiles[id].kind]||1.25)}
 function walkingSpeed(x,y){
- const i=tileIndex(clamp(Math.floor(x/TILE),0,COLS-1),clamp(Math.floor(y/TILE),0,ROWS-1)),t=tiles[i];
- if(!passable(i))return 0;
- return (roads[i]?1.44:1)/Math.sqrt(biomeCost[t.kind]||1.25);
+ const i=tileIndex(clamp(Math.floor(x/TILE),0,COLS-1),clamp(Math.floor(y/TILE),0,ROWS-1));
+ return passable(i)?tileWalkingSpeed(i):0;
 }
 function getSettlement(id){return settlements[id]||null}
 function closestSettlement(x,y,factionId){
@@ -841,6 +891,6 @@ function closestSettlement(x,y,factionId){
 }
 window.UAWorld={WIDTH,HEIGHT,TILE,COLS,ROWS,factions,wars,settlements,marketHubs,villageClusters,resourceStyles,
  roadSegments,roadLinks,roadTier,roads,bridgePoints,passPoints,riverPaths,borderPaths,coastPaths,landmarks,fordCrossings,flow,downhill,
- tiles,palette,biomeCost,tileAt,tileIndex,factionAt,findPath,walkingSpeed,isPassable,travelLine,obstacleAt,stablePosition,
+ tiles,palette,biomeCost,tileAt,tileIndex,factionAt,findPath,findTravelPath,travelSegmentCost,walkingSpeed,isPassable,travelLine,obstacleAt,stablePosition,
  closestSettlement,getSettlement,nearestWalk,clamp,hash,noise,fractal};
 })();
