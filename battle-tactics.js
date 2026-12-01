@@ -25,6 +25,25 @@ function activeGroups(groups){
  }
  return active;
 }
+function isNpc(team){return team==='foe'||team==='enemy'}
+function findExposedWing(ownCenter,enemyCenter,enemies){
+ const dx=enemyCenter.x-ownCenter.x,dy=enemyCenter.y-ownCenter.y,gap=Math.hypot(dx,dy);
+ if(gap<125||gap>650)return null;
+ const active=enemies.filter(unit=>!unit.dead&&!unit.broken&&!unit.routed&&!unit.surrendered);
+ const guards=active.filter(unit=>unit.unitRole==='infantry'||unit.unitRole==='cavalry');
+ const wings=[[],[]];
+ for(const unit of active){
+  if(!['archer','horseArcher'].includes(unit.unitRole)||!(unit.ammo>0))continue;
+  const lateral=((unit.y-enemyCenter.y)*dx-(unit.x-enemyCenter.x)*dy)/gap;
+  if(Math.abs(lateral)<50||distance(unit,ownCenter)>755||
+     guards.some(guard=>distance(guard,unit)<120))continue;
+  wings[lateral>0?1:0].push(unit);
+ }
+ const opening=wings[0].length>=wings[1].length?wings[0]:wings[1];
+ if(opening.length<2)return null;
+ return {x:opening.reduce((sum,unit)=>sum+unit.x,0)/opening.length,
+  y:opening.reduce((sum,unit)=>sum+unit.y,0)/opening.length};
+}
 function postureFor(phase,intent){
  const p=String(phase||'').toLowerCase(),i=String(intent||'').toLowerCase();
  if(p==='withdraw'||['withdraw','retreat','disengage'].includes(i))return'retreat';
@@ -114,7 +133,7 @@ function featureScore(feature,pos,context){
 function featureTypeName(type){
  return ({crest:'High ground',slope:'Slope',cover:'Covered approach',ford:'River crossing',bank:'River bank',lane:'Open lane'})[type]||'Battlefield ground';
 }
-function defaultObjective(field,ownCenter,enemyCenter,forward,mode,profileId,team){
+function defaultObjective(field,ownCenter,enemyCenter,forward,mode,profileId,team,opening){
  const vx=enemyCenter.x-ownCenter.x,vy=enemyCenter.y-ownCenter.y,len=Math.max(1,Math.hypot(vx,vy));
  const ux=vx/len,uy=vy/len,side=team==='foe'||team==='enemy'?1:-1;
  let x,y,type='frontage',name='Approach the enemy line';
@@ -126,7 +145,10 @@ function defaultObjective(field,ownCenter,enemyCenter,forward,mode,profileId,tea
   const approach=mode==='press'?24:55;
   x=enemyCenter.x-ux*approach;y=enemyCenter.y-uy*approach;
   if(mode==='press'){type='frontage';name='Press into the enemy center'}
-  if(mode==='flank'){x+=uy*side*155;y-=ux*side*155;type='flank';name='Turn the enemy flank'}
+  if(mode==='flank'){
+   if(!opening){x+=uy*side*155;y-=ux*side*155}
+   type='flank';name=opening?'Fix the center and send the mounted wing':'Turn the enemy flank';
+  }
   else if(mode==='reinforce'){x=ownCenter.x+ux*Math.min(190,len*.23);y=ownCenter.y+uy*Math.min(190,len*.23);type='reinforce';name='Join the main line'}
  }
  return {id:'default:'+type+':'+mode,type,name,x:clamp(x,28,field.width-28),y:clamp(y,28,field.height-28),score:0,use:mode,profileId};
@@ -134,14 +156,15 @@ function defaultObjective(field,ownCenter,enemyCenter,forward,mode,profileId,tea
 function roleOrder(role,mode){
  if(mode==='retreat')return'retreat';
  if(mode==='defend')return'defend';
+ if(mode==='screen')return ['archer','horseArcher'].includes(role)?'retreat':'defend';
  if(mode==='woodlandHold')return['infantry','archer'].includes(role)?'defend':'attack';
  if(mode==='skirmish'&&role==='infantry')return'defend';
  if(mode==='reinforce'&&role==='infantry')return'defend';
  return'attack';
 }
-function goalFor(role,objective,groups,forward,side,field,routing,team,mode,enemyCenter){
+function goalFor(role,objective,groups,side,field,routing,mode,enemyCenter,opening){
  const infantry=groups.infantry,spacing=Math.max(105,Math.min(205,Math.sqrt(infantry?.count||0)*25+100));
- const back=role==='archer'?105:role==='horseArcher'?155:0;
+ const back=role==='archer'?(mode==='screen'?180:105):role==='horseArcher'?155:0;
  const axisVector={x:enemyCenter.x-groups[role].center.x,y:enemyCenter.y-groups[role].center.y};
  const axisLength=Math.max(1,Math.hypot(axisVector.x,axisVector.y));
  const ux=axisVector.x/axisLength,uy=axisVector.y/axisLength,lx=-uy,ly=ux;
@@ -166,9 +189,9 @@ function goalFor(role,objective,groups,forward,side,field,routing,team,mode,enem
   distance(feature,objective)<Math.max(120,Number(feature.width)||0)&&Number(feature.width)>0&&Number(feature.width)<125);
  if(narrowLane&&(role==='cavalry'||role==='horseArcher'))clearance=14;
  if(role==='cavalry'||role==='horseArcher'){
-  const angle=Math.atan2(enemyCenter.y-groups[role].center.y,enemyCenter.x-groups[role].center.x);
+  const angle=Math.atan2(uy,ux);
   const flankDistance=role==='horseArcher'?spacing*1.35:spacing;
-  const backDistance=role==='horseArcher'?150:55;
+  const backDistance=role==='horseArcher'?(mode==='screen'?190:150):mode==='screen'?76:55;
   const baseX=objective.x-ux*backDistance,baseY=objective.y-uy*backDistance;
   const left={x:clamp(baseX+lx*side*flankDistance,28,field.width-28),
    y:clamp(baseY+ly*side*flankDistance,28,field.height-28)};
@@ -176,11 +199,14 @@ function goalFor(role,objective,groups,forward,side,field,routing,team,mode,enem
    y:clamp(baseY-ly*side*flankDistance,28,field.height-28)};
   const score=p=>{
    const ground=safeSample(field,p);
-   const preferredSide=Math.sign(p.y-objective.y)===side?1:0;
-   return availableWidth(routing,p,angle)*.008-valueAt(ground,'mud')*3.1-valueAt(ground,'water')*4.2-
-    valueAt(ground,'forest')*1.3+valueAt(ground,'elevation')*.1+preferredSide*.35;
+   const lane=(p.x-baseX)*lx+(p.y-baseY)*ly;
+   const preferredSide=!opening&&lane*side>0;
+   const weakWing=opening&&lane*((opening.x-enemyCenter.x)*lx+(opening.y-enemyCenter.y)*ly)>0;
+   return Math.min(290,availableWidth(routing,p,angle))*.008-valueAt(ground,'mud')*3.1-valueAt(ground,'water')*4.2-
+    valueAt(ground,'forest')*1.3+valueAt(ground,'elevation')*.1+preferredSide*.35+(weakWing?1.65:0);
   };
-  x=score(left)>=score(right)?left.x:right.x;y=score(left)>=score(right)?left.y:right.y;
+  const flank=score(left)>=score(right)?left:right;
+  x=flank.x;y=flank.y;
  }
  return {x,y,clearance};
 }
@@ -215,9 +241,12 @@ function plan(input={}){
  if(!field||!finite(field.width)||!finite(field.height)||field.width<100||field.height<100||!routing?.route||!ownCenter||!enemyCenter)return null;
  const groups=activeGroups(input.groups);
  if(!Object.keys(groups).length)return null;
- const team=input.team||'friend',forward=teamForward(team),baseMode=postureFor(input.phase,input.intent),
-  profileId=String(input.profileId||''),previous=input.previous||null;
- let mode=baseMode;
+ const team=input.team||'friend',npc=isNpc(team),forward=teamForward(team),baseMode=postureFor(input.phase,input.intent),
+  profileId=npc?String(input.profileId||''):'',previous=input.previous||null;
+ const opening=npc&&baseMode==='flank'?point(input.flankOpening):null;
+ const protectedArchers=!npc&&input.phase==='protect'&&baseMode==='defend'?point(input.protectedArchers):null;
+ const threat=protectedArchers?(point(input.screenThreat)||enemyCenter):enemyCenter;
+ let mode=protectedArchers?'screen':baseMode;
  const features=Array.isArray(field.features)?field.features:[];
  const crossingFeatures=features.filter(feature=>feature?.type==='ford');
  const crossingRequired=crossingFeatures.length>0&&[.2,.35,.5,.65,.8].some(part=>
@@ -228,7 +257,7 @@ function plan(input={}){
  const context={field,ownCenter,enemyCenter,forward,mode:selectionMode,profileId,groups,previous,intent:input.intent,personality:input.personality};
  const routeCount={value:0};
  const candidates=[];
- const allowedFeatures=mode==='retreat'?[]:features.filter(feature=>{
+ const allowedFeatures=mode==='retreat'||mode==='screen'?[]:features.filter(feature=>{
   if(mode==='press')return crossingRequired&&['ford','bank'].includes(feature?.type);
   if((mode==='defend'||ridgeDefenseRequested)&&crossingRequired)return ['ford','bank'].includes(feature?.type);
   if(ridgeDefenseRequested)return ['crest','bank'].includes(feature?.type);
@@ -262,7 +291,13 @@ function plan(input={}){
    mode='defend';
   }else{mode='attack';objective=null}
  }
- if(!objective)objective=defaultObjective(field,ownCenter,enemyCenter,forward,mode,profileId,team);
+ if(protectedArchers){
+  const front=Math.max(1,distance(protectedArchers,threat)),gap=clamp(front*.52,22,82);
+  objective={id:'support:screen',type:'screen',name:'Screen the archers',use:mode,score:0,
+   x:clamp(protectedArchers.x+(threat.x-protectedArchers.x)*gap/front,28,field.width-28),
+   y:clamp(protectedArchers.y+(threat.y-protectedArchers.y)*gap/front,28,field.height-28)};
+ }
+ if(!objective)objective=defaultObjective(field,ownCenter,enemyCenter,forward,mode,profileId,team,opening);
  const distanceVector={x:enemyCenter.x-ownCenter.x,y:enemyCenter.y-ownCenter.y};
  const distanceLength=Math.max(1,Math.hypot(distanceVector.x,distanceVector.y));
  const teamSide=team==='foe'||team==='enemy'?1:-1;
@@ -272,7 +307,7 @@ function plan(input={}){
   const pressure=nearestEnemyDistance(input,objective,enemyCenter);
   const pressureLimit=Math.min(560,distanceLength*.62);
   const holdObjective={...objective,id:objective.id.replace(/:attack$/u,':woodlandHold'),use:'woodlandHold'};
-  const proposed=goalFor('archer',holdObjective,groups,forward,teamSide,field,routing,team,'woodlandHold',enemyCenter);
+  const proposed=goalFor('archer',holdObjective,groups,teamSide,field,routing,'woodlandHold',enemyCenter,null);
   const archerGoal=stableGoal(proposed,previous,holdObjective,'archer','defend');
   if(pressure>=90&&pressure<=pressureLimit&&shotClear(routing,archerGoal,enemyCenter)){
    routeCount.value++;
@@ -287,9 +322,9 @@ function plan(input={}){
  for(const role of ROLE_KEYS){
   const group=groups[role];if(!group)continue;
   const order=roleOrder(role,mode);
-  let candidate=goalFor(role,objective,groups,forward,teamSide,field,routing,team,mode,enemyCenter);
+  const candidate=goalFor(role,objective,groups,teamSide,field,routing,mode,threat,opening);
   let goal=role==='archer'&&woodlandArcherRoute?woodlandArcherGoal:stableGoal(candidate,previous,objective,role,order);
-  if(role==='archer'){
+  if(role==='archer'&&mode!=='screen'){
    const options=[goal,
     {x:clamp(goal.x,28,field.width-28),y:clamp(goal.y-teamSide*105,28,field.height-28)},
     {x:clamp(goal.x,28,field.width-28),y:clamp(goal.y+teamSide*105,28,field.height-28)}];
@@ -304,7 +339,8 @@ function plan(input={}){
   if(!(role==='archer'&&woodlandArcherRoute))routeCount.value++;
   if(!route&&retries<2){
    retries++;
-   const rawFallback=role==='archer'?{x:objective.x-forward*115,y:objective.y}:
+   const rawFallback=mode==='screen'?{x:(goal.x+group.center.x)*.5,y:(goal.y+group.center.y)*.5}:
+    role==='archer'?{x:objective.x-forward*115,y:objective.y}:
     role==='cavalry'||role==='horseArcher'?{x:objective.x-forward*35,y:objective.y+teamSide*140}:objective;
    const fallback={x:clamp(rawFallback.x,28,field.width-28),y:clamp(rawFallback.y,28,field.height-28)};
    route=routeValue(routing,group.center,fallback,routeRole,candidate.clearance);routeCount.value++;
@@ -313,7 +349,7 @@ function plan(input={}){
   if(!route)continue;
   const tacticalUse=objective.use+':'+role;
   const id=roleId(role,objective,tacticalUse,goal);
-  const facing=Math.atan2(enemyCenter.y-goal.y,enemyCenter.x-goal.x);
+  const facing=Math.atan2(threat.y-goal.y,threat.x-goal.x);
   roles[role]={id,goal,route,order,facing,name:roleName(role,objective,mode),objectiveId:objective.id,
    tacticalUse,routeCost:finite(route.cost)?route.cost:null,clearShot:role==='archer'?shotClear(routing,goal,enemyCenter):undefined,
    screenedBy:role==='archer'&&groups.infantry&&groups.infantry.count>=2?'infantry':null,
@@ -327,6 +363,7 @@ function plan(input={}){
 function roleName(role,objective,mode){
  const titles={infantry:'Infantry line',archer:'Covered archers',cavalry:'Cavalry flank',horseArcher:'Mounted skirmishers'};
  if(mode==='retreat')return titles[role]+' · withdrawal';
+ if(mode==='screen')return titles[role]+(['archer','horseArcher'].includes(role)?' · fall back':' · screen the archers');
  if(mode==='defend')return titles[role]+' · defend '+objective.name.toLowerCase();
  if(mode==='woodlandHold'&&['infantry','archer'].includes(role))return titles[role]+' · hold woodland cover';
  if(role==='archer')return titles[role]+' · clear shot';
@@ -334,5 +371,5 @@ function roleName(role,objective,mode){
  return titles[role]+' · advance';
 }
 
-window.UABattleTactics={VERSION:1,ROUTE_BUDGET,plan};
+window.UABattleTactics={VERSION:2,ROUTE_BUDGET,findExposedWing,plan};
 })();

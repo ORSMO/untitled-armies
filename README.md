@@ -2,6 +2,16 @@
 
 [Party, troop trees, deployment and equipment](ROADMAP.md)
 
+## V4.28 — Player support and NPC battlefield tactics
+
+NPC commanders look for exposed archers. When mounted troops have a suitable opening, they favor that wing while infantry occupies the center. Ground still affects the choice. NPC commanders also consider enemy morale and relative numbers before pressing the attack.
+
+On the player's side, automatic infantry can screen threatened archers while the archers withdraw and mounted troops hold a flank. The hero's Auto and Manual controls are independent of army orders. Direct orders take priority until the selected group returns to AI.
+
+## V4.27 — Generated open-field terrain
+
+Nearby campaign geography and party approach shape the field around an encounter. Trees intercept missiles and affect movement. Classic practice offers a wooded ridge and ford, a woodland road, and an open valley.
+
 ## V4.25 — Terrain and battlefield tactics
 
 Campaign battles and Classic 50v50 use the same seven seeded battlefield types. Crests, woodland edges, gaps between rocks, and shallow fords give formations distinct routes. The commander weighs marching cost, frontage, enemy pressure, and firing lines before assigning infantry, archers, cavalry, and horse archers their own positions. Formations narrow through tight ground and spread out when they reach room.

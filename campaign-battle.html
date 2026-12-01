@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0e1816">
-<title>Untitled Armies — Battle · V4.27</title>
+<title>Untitled Armies — Battle · V4.28</title>
 <style>
 :root{color-scheme:dark;--paper:#ecf5e6;--muted:#97aaa1;--accent:#8fecbe;--card:#182725;--edge:#365247}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0c1514;color:var(--paper);font:500 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
@@ -719,7 +719,7 @@ body.deployment-active .rail{display:none!important}
 <script src="battle-obstacles.js?v=4.27"></script>
 <script src="battle-terrain-art.js?v=4.27"></script>
 <script src="battle-terrain-routing.js?v=4.27"></script>
-<script src="battle-tactics.js?v=4.25"></script>
+<script src="battle-tactics.js?v=4.28"></script>
 <script src="battle-deployment-ui.js?v=4.12" defer></script>
 <script>
 (()=>{
@@ -835,7 +835,7 @@ if(!campaignMode){window.location.replace('index.html');return}
 if(!practiceMode)try{
  const result=JSON.parse(localStorage.getItem(battleResultKey)||'null');
  if(result?.sessionId===campaignSession.sessionId){
-  window.location.replace('index.html?battleReturn=1&v=4.27');return;
+  window.location.replace('index.html?battleReturn=1&v=4.28');return;
  }
 }catch(e){}
 let campaignReported=false,campaignControlMode='auto',heroPointer=null;
@@ -1349,7 +1349,7 @@ function campaignReturn(){
  if(deployment.active){cancelDeployment();return}
  if(practiceMode){window.location.href='battle-practice.html?'+battleParams.toString();return}
  campaignRecord(battleOutcome);
- if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.27';
+ if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.28';
 }
 let realisticBattle=false,battleOutcome=null;
  let battleCollapseSince={friend:null,foe:null};
@@ -2260,12 +2260,16 @@ function decideCommander(team,dt){
  const ownCenter=troopCenter(troops,home(team)),enemyCenter=troopCenter(enemies,home(team==='friend'?'foe':'friend'));
  const tactical=squadStates[team];
  const archers=troops.filter(unit=>isArcher(unit)&&hasRangedAmmo(unit));
- const rangedPressure=archers.filter(unit=>enemies.some(enemy=>Math.hypot(enemy.x-unit.x,enemy.y-unit.y)<135)).length;
+ const threatenedArchers=archers.filter(unit=>enemies.some(enemy=>Math.hypot(enemy.x-unit.x,enemy.y-unit.y)<135));
  const ratio=troops.length/Math.max(1,enemies.length);
  const panic=troops.filter(unit=>unit.stress>70).length/Math.max(1,troops.length);
  const distance=Math.hypot(enemyCenter.x-ownCenter.x,enemyCenter.y-ownCenter.y);
  const linePressure=tactical?.pressure||0;
- const bowsThreatened=rangedPressure>=Math.max(1,Math.ceil(archers.length*.28));
+ const bowsThreatened=threatenedArchers.length>=Math.max(1,Math.ceil(archers.length*.28));
+ const commanderTactics=window.UABattleTactics,npc=team==='foe';
+ const mounted=troops.filter(isCavalry).length;
+ const flankOpening=npc&&mounted>=3?commanderTactics.findExposedWing(ownCenter,enemyCenter,enemies):null;
+ const enemyUnsteady=enemies.filter(unit=>unit.stress>65).length/Math.max(1,enemies.length)>.27;
  const useReserve=tactical&&!tactical.reserveReleased&&(linePressure>.38||bowsThreatened||ratio<.72);
  if(useReserve){tactical.reserveReleased=true;brain.reserveCalls++}
 
@@ -2276,8 +2280,10 @@ function decideCommander(team,dt){
  else if(brain.intent==='hold')phase='hold';
  else if(brain.intent==='skirmish')phase='skirmish';
  else if(brain.intent==='ordered')phase='orderedAdvance';
- else if(brain.intent==='aggressive'||brain.personality==='aggressive'&&distance<360)phase='press';
- else if(troops.filter(isCavalry).length>=3&&distance<620)phase='flank';
+ else if(brain.intent==='aggressive'||!npc&&brain.personality==='aggressive'&&distance<360)phase='press';
+ else if(flankOpening)phase='flank';
+ else if(npc&&distance<380&&panic<.28&&(ratio>1.18||ratio>.85&&enemyUnsteady))phase='press';
+ else if(mounted>=3&&distance<(npc?620:430))phase='flank';
  // Keep a battlefield plan long enough to execute it. Withdrawals and
  // threatened archers can interrupt once there is a reason to act.
  const urgent=['withdraw','protect','reinforce'].includes(phase);
@@ -2295,9 +2301,14 @@ function decideCommander(team,dt){
    cohesion:tactical?.groups[role].cohesion??1};
  }
  const planCenter=safeTerrainPoint(ownCenter,bounds,21)||ownCenter;
- const tactics=window.UABattleTactics.plan({field:terrainField,routing:terrainRouting,team,groups,ownCenter:planCenter,
-  enemies,enemyCenter,phase,intent:brain.intent,personality:brain.personality,
-  profileId:team==='foe'?campaignSession.banditProfileId:null,previous:brain.tactics});
+ const protectedArchers=!npc&&phase==='protect'&&threatenedArchers.length?
+  troopCenter(threatenedArchers,ownCenter):null;
+ const screenThreat=protectedArchers&&enemies.reduce((closest,enemy)=>
+  !closest||Math.hypot(enemy.x-protectedArchers.x,enemy.y-protectedArchers.y)<
+   Math.hypot(closest.x-protectedArchers.x,closest.y-protectedArchers.y)?enemy:closest,null);
+ const tactics=commanderTactics.plan({field:terrainField,routing:terrainRouting,team,groups,ownCenter:planCenter,
+  enemies,enemyCenter,phase,intent:brain.intent,personality:brain.personality,flankOpening,protectedArchers,screenThreat,
+  profileId:npc?campaignSession.banditProfileId:null,previous:brain.tactics});
  const orders={...(defensiveOrders[phase]||attackOrders)};
  for(const [role,plan] of Object.entries(tactics?.roles||{}))orders[role]=plan.order;
  if(phase!==brain.phase){
@@ -2311,6 +2322,7 @@ function decideCommander(team,dt){
  brain.news=phase==='withdraw'?'Falling back to regroup':
   phase==='protect'?'Infantry covering threatened archers':
   phase==='reinforce'?'Reserves supporting the line':
+  phase==='flank'&&flankOpening?'Mounted troops probing an exposed wing':
   tactics?.objective?.name?(tactics.objective.use==='defend'?'Holding ':
    tactics.objective.use==='woodlandHold'?'Screening from ':'Using ')+tactics.objective.name:
   phase==='skirmish'?'Skirmishing behind the line':
@@ -2722,7 +2734,7 @@ function cancelDeployment(){
   updateDeploymentNotice('Could not return to the encounter. Check browser storage and try again.');
   return false;
  }
- window.location.href='index.html?battleReturn=1&v=4.27';
+ window.location.href='index.html?battleReturn=1&v=4.28';
  return true;
 }
 function assignNearbyFormationSlots(slots,center,shape){
