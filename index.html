@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#091512">
 <meta name="description" content="Untitled Armies: a medieval campaign sandbox. Explore the vast continent of Asterra, meet ten factions, recruit and upgrade faction troops, and build your legend.">
-<title>Untitled Armies — Asterra Campaign · V4.32</title>
-<link rel="stylesheet" href="campaign.css?v=4.32">
+<title>Untitled Armies — Asterra Campaign · V4.33</title>
+<link rel="stylesheet" href="campaign.css?v=4.33">
 <style>
 .battle-return #screenMenu,.battle-return .mobile-timebar{display:none}
 #battleReturnStatus,#battleReturnRetry[hidden]{display:none}
@@ -43,7 +43,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
 </div>
 <div id="game" class="hidden">
  <header class="topbar">
-   <div class="brand"><span class="crest">⚔</span><div><strong>UNTITLED ARMIES</strong><small>ASTERRA CAMPAIGN · V4.32</small></div></div>
+   <div class="brand"><span class="crest">⚔</span><div><strong>UNTITLED ARMIES</strong><small>ASTERRA CAMPAIGN · V4.33</small></div></div>
   <div class="top-center">
    <div class="chip">📜 <b id="hudDay">Day 1 · 08:00</b></div>
    <div class="chip">⚑ <b id="hudRegion">Valdorian Kingdom</b></div>
@@ -120,7 +120,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
    <p class="subtle">Click roaming parties to pursue them as they move. At close range, you can talk, trade or enter battle. Ruins, shrines and camps reward exploration.</p>
   </aside>
  </div>
- <div class="footer-hint">KINGDOM STANDING · LIVING ROADS · COMMAND ARMIES · PHONE LANDSCAPE · ASTERRA CAMPAIGN V4.32 · <a href="classic.html?v=4.32">Classic Combat</a> · <a href="lab.html">Battle Lab</a></div>
+ <div class="footer-hint">ASTERRA CAMPAIGN V4.33</div>
 </div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <section id="screenMenu" class="overlay" aria-label="Main menu">
@@ -147,11 +147,9 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
     <button id="menuFactions" class="btn">⚑ Factions</button>
     <button id="menuOptions" class="btn">⚙ Settings</button>
     <button id="menuFullscreen" class="btn" type="button" aria-pressed="false">⛶ Fullscreen</button>
-    <a href="classic.html?v=4.32" class="btn">⚔ Classic 50v50</a>
-    <a href="lab.html" class="btn">⚗ Battle Lab</a>
     <button id="menuImport" class="btn">📥 Import Save</button>
    </div>
-   <div class="menu-foot">V4.32 · Designed for phone play in landscape.</div>
+   <div class="menu-foot">V4.33 · Designed for phone play in landscape.</div>
   </div>
  </div>
 </section>
@@ -293,7 +291,6 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
   <div class="modal-actions"><button class="btn" id="exportSave">📤 Export Save</button><button class="btn" id="importSave">📥 Import Save</button></div>
   <div class="modal-actions"><button class="btn" id="restoreBackup">↶ Restore Previous Save</button><button class="btn" id="restoreOlderBackup">↶ Restore Older Backup</button></div>
   <div class="modal-actions"><button class="btn" id="pauseOptions">⚙ Map Settings</button><button class="btn" id="pauseMenu">🏰 Main Menu</button></div>
-  <div class="eventbox"><b>Combat training</b><p>Practice with the same battle rules as your campaign.</p><a href="classic.html?v=4.32">Classic 50v50</a> · <a href="lab.html">Six-Arena Lab</a></div>
  </div>
 </section>
 <section id="screenParty" class="overlay hidden" aria-label="Your party">
@@ -307,27 +304,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
     <p id="partyPrisonerNotice" class="management-notice" role="status"></p>
    </section>
   </div>
-  <div class="modal-actions"><button class="btn" id="modalCharacter">♙ Character</button><button class="btn" id="modalArmory">⚒ Weapon designer</button></div>
- </div>
-</section>
-<section id="screenArmory" class="overlay hidden" aria-label="Weapon designer">
- <div class="modal armory-modal" role="dialog" aria-modal="true" aria-labelledby="armoryHeading">
-  <header class="panel-heading"><h2 id="armoryHeading">Weapon designer</h2><button class="close" id="armoryClose" type="button" aria-label="Close weapon designer">×</button></header>
-  <div class="armory-layout">
-   <div class="armory-fields">
-    <label>Realm<select id="armoryFaction"></select></label>
-    <label>Troop type<select id="armoryTier"></select></label>
-    <label>Weapon<select id="armoryWeapon"></select></label>
-    <label>Style<select id="armoryStyle"></select></label>
-    <label class="armory-name">Name<input id="armoryName" maxlength="32" autocomplete="off" placeholder="Use the weapon name"></label>
-   </div>
-   <div class="armory-preview" id="armoryPreview" aria-live="polite"></div>
-  </div>
-  <div class="modal-actions">
-   <button class="btn" id="armoryGenerate" type="button">Generate</button>
-   <button class="btn" id="armoryReset" type="button">Restore standard</button>
-   <button class="btn primary" id="armorySave" type="button">Assign weapon</button>
-  </div>
+  <div class="modal-actions"><button class="btn" id="modalCharacter">♙ Character</button></div>
  </div>
 </section>
 <section id="screenCharacter" class="overlay hidden" aria-label="Character information">
@@ -428,25 +405,25 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
 <script src="world-crossings.js?v=4.22"></script>
 <script src="world-data.js?v=4.26"></script>
 <script src="map-painter.js?v=4.22"></script>
-<script src="battle-forge.js?v=4.32"></script>
+<script src="battle-forge.js?v=4.33"></script>
 <script src="campaign-armory.js?v=4.22"></script>
-<script src="campaign-smithy-ui.js?v=4.32"></script>
+<script src="campaign-smithy-ui.js?v=4.33"></script>
 <script src="character-stats.js?v=4.29"></script>
-<script src="character-perks.js?v=4.32"></script>
-<script src="character-specialists.js?v=4.32"></script>
-<script src="equipment-requirements.js?v=4.32"></script>
-<script src="melee-weapon-stats.js?v=4.32"></script>
+<script src="character-perks.js?v=4.33"></script>
+<script src="character-specialists.js?v=4.33"></script>
+<script src="equipment-requirements.js?v=4.33"></script>
+<script src="melee-weapon-stats.js?v=4.33"></script>
 <script src="campaign-nobles.js?v=4.29"></script>
 <script src="campaign-noble-houses.js?v=4.29"></script>
 <script src="campaign-characters.js?v=4.29"></script>
-<script src="campaign-character-ui.js?v=4.32"></script>
+<script src="campaign-character-ui.js?v=4.33"></script>
 <script src="campaign-prisoners.js?v=4.22"></script>
-<script src="campaign-workshops.js?v=4.32"></script>
+<script src="campaign-workshops.js?v=4.33"></script>
 <script src="campaign-place-roles.js?v=4.22"></script>
 <script src="campaign-corridors.js?v=4.22"></script>
 <script src="campaign-bandit-profiles.js?v=4.22"></script>
 <script src="campaign-bandit-camps.js?v=4.22"></script>
-<script src="campaign.js?v=4.32"></script>
+<script src="campaign.js?v=4.33"></script>
 </body>
 </html>
 

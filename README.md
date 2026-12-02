@@ -2,6 +2,12 @@
 
 [Party, troop trees, deployment and equipment](ROADMAP.md)
 
+## V4.33 — Campaign controls and equipment costs
+
+Issue an owned forged weapon to a compatible soldier at a smithy or produce a batch through a town workshop. A finished weapon equips one soldier. Previous campaign saves retain their saved loadouts.
+
+The campaign menus show campaign activities. The direct links below still open Classic practice and Battle Lab. Local developers can open `index.html?debug=1` on `localhost` or `127.0.0.1` for the campaign debugging helpers.
+
 ## V4.31 — Regional melee smithing
 
 Compare a sword, spear, pike, or axe against your equipped weapon using the same reach, timing, damage, and stamina calculations as the battle engine. Quick, Balanced, and Heavy finishes tune handling and impact. The smithy shows the Standard or Fine result before you pay.
