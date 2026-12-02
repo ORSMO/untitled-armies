@@ -15,8 +15,11 @@ enemyFaction.replaceChildren(...Array.from(playerFaction.options,option=>
  new Option(option.textContent,option.value)
 ));
 enemyFaction.value=defaultEnemyFaction;
-for(const preset of window.UABattleForge?.listPresets()||[]){
- if(['sword','spear','axe','bow'].includes(preset.baseWeapon))forgePreset.add(new Option(preset.name,preset.id));
+const forge=window.UABattleForge;
+for(const preset of [...(forge?.listPresets()||[]),...(forge?.regionalPatterns||[])]){
+ if(['sword','spear','axe','bow'].includes(preset.baseWeapon)||preset.build?.version===2){
+  forgePreset.add(new Option(preset.name,preset.id));
+ }
 }
 
 const restoredSettings=new URLSearchParams(window.location.search);

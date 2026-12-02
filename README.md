@@ -2,6 +2,12 @@
 
 [Party, troop trees, deployment and equipment](ROADMAP.md)
 
+## V4.31 — Regional melee smithing
+
+Compare a sword, spear, pike, or axe against your equipped weapon using the same reach, timing, damage, and stamina calculations as the battle engine. Quick, Balanced, and Heavy finishes tune handling and impact. The smithy shows the Standard or Fine result before you pay.
+
+Learn regional parts at Valdoria, Frostheim, and Granitehall, or study a weapon recovered from a patrol that carried the design. Mix compatible parts at any smithy. Order a batch of a learned design from Forged gear at a funded town or capital workshop, then issue finished weapons to compatible soldiers from the Market workshop panel. Issued gear follows each soldier into battle. Existing equipment and recipes retain their saved designs.
+
 ## V4.30 — Combat specializations and company specialists
 
 At skill 35, choose one Archery specialization and one Melee specialization. The character sheet shows their conditions and progress. Advanced forged bows show their Archery and Strength requirements at the smithy, capital markets, and in the inventory. Bow comparisons show draw, stamina, damage, and range.

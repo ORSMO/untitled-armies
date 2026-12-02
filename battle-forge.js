@@ -129,6 +129,70 @@ const catalog={
   {id:'heavy',name:'Heavy',damage:1.1,handling:.91,weight:1.1,cost:{gold:8,iron:2,timber:0,tools:1}}
  ]
 };
+// V2 is opt-in. Keep the V1 catalog byte-for-byte compatible for saved builds,
+// presets, and bows; V2 tunes the old melee parts in a separate catalog copy.
+const catalogV2=copy(catalog);
+const v2Effects={
+ sword:{
+  blade:{short:[.94,.95,.93,.96],arming:[1,1,1,1],long:[1.02,1.02,1.04,1],broad:[1.06,1.08,1.07,1.02]},
+  guard:{plain:[1,1,.98,.94],cross:[1,1.02,1.01,1.05],swept:[.98,1.01,1.01,1.06],ring:[1.02,1.04,1.03,1.10]},
+  grip:{cord:[.95,.94,.95,.94],leather:[.99,.98,1,1],ribbed:[1,1.02,1.02,1.01],long:[1.02,1.06,1.04,1.02]},
+  pommel:{small:[.96,.97,.96,.96],round:[1,1,1,1],weighted:[1.06,1.08,1.08,1.02],counterweight:[.95,.97,1.02,1.03]}
+ },
+ spear:{
+  head:{leaf:[1,1,1,1],narrow:[.98,.98,1.05,1],broad:[1.05,1.05,1.08,.98],winged:[1.04,1.07,1.10,1.01]},
+  shaft:{short:[.94,.93,.95,.94],standard:[1,1,1,1],long:[1.03,1.05,1.06,1],reinforced:[1.02,1.02,1.07,1.03]},
+  butt:{plain:[.98,.98,.97,.96],ferrule:[1,1,1,1.02],weighted:[1.05,1.07,1.08,1.03],capped:[1.02,1.03,1.04,1.06]}
+ },
+ axe:{
+  head:{hatchet:[.95,.92,.93,.94],bearded:[1,1,1,1],broad:[1.05,1.05,1.08,.98],crescent:[1.08,1.10,1.12,.96]},
+  haft:{short:[.95,.94,.94,.94],standard:[1,1,1,1],long:[1.05,1.06,1.07,1],reinforced:[1.03,1.04,1.09,1.02]},
+  grip:{cord:[.95,.93,.95,.94],leather:[.99,.98,1,1],twohand:[1.04,1.07,1.07,1.01],strapped:[.97,.97,1.02,1.05]}
+ }
+};
+for(const category of ['sword','spear','axe']){
+ for(const [slot,parts] of Object.entries(catalogV2[category].parts))for(const part of parts){
+  // Retain every V1 part and its identity while damping stacked V1 multipliers.
+  part.damage=1+((part.damage||1)-1)*.35;
+  part.handling=1+((part.handling||1)-1)*.35;
+  part.weight=(part.weight||0)*.62;
+  if(Number.isFinite(part.reach))part.reach*=.78;
+  const [recovery,stamina,impact,guard]=v2Effects[category][slot][part.id]||[1,1,1,1];
+  Object.assign(part,{recovery,stamina,impact,guard});
+ }
+}
+catalogV2.finishes=catalog.finishes.map(finish=>({...finish,
+ damage:1+((finish.damage||1)-1)*.45,handling:1+((finish.handling||1)-1)*.45,
+ weight:1+((finish.weight||1)-1)*.55,
+ recovery:finish.id==='quick'?.95:finish.id==='heavy'?1.06:1,
+ stamina:finish.id==='quick'?.95:finish.id==='heavy'?1.08:1,
+ impact:finish.id==='quick'?.97:finish.id==='heavy'?1.05:1,
+ guard:finish.id==='quick'?.94:finish.id==='heavy'?1.06:1
+}));
+catalogV2.sword.parts.blade.push(
+ {id:'hollow',name:'Hollow-ground blade',reach:-1,damage:1.03,handling:1.03,weight:-.10,
+  recovery:.94,stamina:.96,impact:.98,guard:1,cost:{gold:5,iron:3,tools:1},unlockId:'forge-part:valdoria-hollow-blade',source:'Valdoria'}
+);
+catalogV2.sword.parts.guard.push(
+ {id:'knuckle',name:'Knuckle guard',reach:0,damage:.99,handling:.97,weight:.15,
+  recovery:1.03,stamina:1.02,impact:1,guard:1.12,cost:{gold:5,iron:3,tools:1},unlockId:'forge-part:valdoria-knuckle-guard',source:'Valdoria'}
+);
+catalogV2.spear.parts.head.push(
+ {id:'crowwing',name:'Crow-wing head',reach:2,damage:1.03,handling:.97,weight:.12,
+  recovery:1.03,stamina:1.04,impact:1.12,guard:1.06,cost:{gold:6,iron:3,tools:1},unlockId:'forge-part:granitehall-crowwing-head',source:'Granitehall'}
+);
+catalogV2.spear.parts.shaft.push(
+ {id:'socketed',name:'Socketed ash shaft',reach:4,damage:1,handling:.99,weight:.10,
+  recovery:1.01,stamina:1.02,impact:1.06,guard:1.08,cost:{gold:5,timber:3,iron:1,tools:1},unlockId:'forge-part:granitehall-socketed-shaft',source:'Granitehall'}
+);
+catalogV2.axe.parts.head.push(
+ {id:'longbeard',name:'Long-bearded head',reach:2,damage:1.03,handling:.98,weight:.16,
+  recovery:1.04,stamina:1.02,impact:1.10,guard:1.02,cost:{gold:5,iron:3,tools:1},unlockId:'forge-part:frostheim-longbeard-head',source:'Frostheim'}
+);
+catalogV2.axe.parts.grip.push(
+ {id:'frostbound',name:'Frost-bound leather wrap',reach:0,damage:1,handling:1.04,weight:.04,
+  recovery:.97,stamina:.96,impact:1.01,guard:1.04,cost:{gold:4,timber:1,tools:1},unlockId:'forge-part:frostheim-frostbound-grip',source:'Frostheim'}
+);
 const baseCosts={
  sword:{gold:8,iron:2,timber:0,tools:1},
  spear:{gold:6,iron:1,timber:1,tools:1},
@@ -157,18 +221,49 @@ const presets=[
 ];
 const categories=['sword','spear','axe','bow'];
 const finishById=Object.fromEntries(catalog.finishes.map(item=>[item.id,item]));
+const finishByIdV2=Object.fromEntries(catalogV2.finishes.map(item=>[item.id,item]));
 const presetById=Object.fromEntries(presets.map(item=>[item.id,item]));
+const regionalPatterns=[
+ {id:'valdoria-arming-sword',unlockId:'forge-pattern:valdoria-arming-sword',name:'Valdorian Arming Sword',
+  style:'Hollow-ground arming sword',factionId:6,settlementId:48,sourceName:'Valdoria',difficulty:36,
+  category:'sword',baseWeapon:'sword',parts:[
+   {id:'forge-part:valdoria-hollow-blade',name:'Hollow-ground blade',slot:'blade',partId:'hollow'},
+   {id:'forge-part:valdoria-knuckle-guard',name:'Knuckle guard',slot:'guard',partId:'knuckle'}
+  ],build:{version:2,category:'sword',baseWeapon:'sword',blade:'hollow',guard:'knuckle',grip:'leather',pommel:'counterweight',
+   finish:'balanced',quality:'standard',patternId:'valdoria-arming-sword',difficulty:36,name:'Valdorian Arming Sword'}},
+ {id:'frostheim-bearded-axe',unlockId:'forge-pattern:frostheim-bearded-axe',name:'Frostheim Bearded Axe',
+  style:'Long-bearded raider axe',factionId:1,settlementId:8,sourceName:'Frostheim',difficulty:40,
+  category:'axe',baseWeapon:'axe',parts:[
+   {id:'forge-part:frostheim-longbeard-head',name:'Long-bearded head',slot:'head',partId:'longbeard'},
+   {id:'forge-part:frostheim-frostbound-grip',name:'Frost-bound leather wrap',slot:'grip',partId:'frostbound'}
+  ],build:{version:2,category:'axe',baseWeapon:'axe',head:'longbeard',haft:'long',grip:'frostbound',
+   finish:'balanced',quality:'standard',patternId:'frostheim-bearded-axe',difficulty:40,name:'Frostheim Bearded Axe'}},
+ {id:'granitehall-winged-pike',unlockId:'forge-pattern:granitehall-winged-pike',name:'Granitehall Winged Pike',
+  style:'Socketed winged pike',factionId:2,settlementId:18,sourceName:'Granitehall',difficulty:44,
+  category:'spear',baseWeapon:'pike',parts:[
+   {id:'forge-part:granitehall-crowwing-head',name:'Crow-wing head',slot:'head',partId:'crowwing'},
+   {id:'forge-part:granitehall-socketed-shaft',name:'Socketed ash shaft',slot:'shaft',partId:'socketed'}
+  ],build:{version:2,category:'spear',baseWeapon:'pike',head:'crowwing',shaft:'socketed',butt:'capped',
+   finish:'heavy',quality:'standard',patternId:'granitehall-winged-pike',difficulty:44,name:'Granitehall Winged Pike'}}
+].map(pattern=>Object.freeze({...pattern,parts:Object.freeze(pattern.parts.map(part=>Object.freeze(part))),
+ build:Object.freeze(pattern.build)}));
 function copy(value){return JSON.parse(JSON.stringify(value))}
 function validId(list,id){return typeof id==='string'&&list.some(item=>item.id===id)}
 function normalizeBuild(input){
  if(!input||typeof input!=='object'||!categories.includes(input.category))return null;
- const category=catalog[input.category],parts={};
+ const version=input.version===2?2:1;
+ if(version===2&&input.category==='bow')return null;
+ const sourceCatalog=version===2?catalogV2:catalog,category=sourceCatalog[input.category],parts={};
  for(const [slot,options] of Object.entries(category.parts)){
   if(!validId(options,input[slot]))return null;
   parts[slot]=input[slot];
  }
- if(!validId(catalog.finishes,input.finish))return null;
- const build={category:input.category,...parts,finish:input.finish};
+ if(!validId(sourceCatalog.finishes,input.finish))return null;
+ if(version===2&&!Object.prototype.hasOwnProperty.call(category.baseWeapons,input.baseWeapon))return null;
+ const build=version===2?{version:2,category:input.category,baseWeapon:input.baseWeapon,...parts,finish:input.finish,
+  quality:input.quality==='fine'?'fine':'standard'}:{category:input.category,...parts,finish:input.finish};
+ if(version===2&&typeof input.patternId==='string'&&regionalPatterns.some(pattern=>pattern.id===input.patternId)&&
+  matchesPattern(build,regionalPatterns.find(pattern=>pattern.id===input.patternId)))build.patternId=input.patternId;
  if(typeof input.name==='string'){
   const name=input.name.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,32);
   if(name)build.name=name;
@@ -182,6 +277,15 @@ function defaultBuild(category){
  result.finish='balanced';
  return result;
 }
+function defaultBuildV2(category,baseWeapon){
+ if(!['sword','spear','axe'].includes(category))return null;
+ const base=baseWeapon||catalogV2[category].baseWeapon;
+ if(!Object.prototype.hasOwnProperty.call(catalogV2[category].baseWeapons,base))return null;
+ const parts=catalogV2[category].parts,result={version:2,category,baseWeapon:base};
+ for(const [slot,options] of Object.entries(parts))result[slot]=options[0].id;
+ result.finish='balanced';result.quality='standard';
+ return normalizeBuild(result);
+}
 function getPreset(id){
  if(typeof id!=='string'||!Object.prototype.hasOwnProperty.call(presetById,id))return null;
  const preset=copy(presetById[id]),build=normalizeBuild({...preset.build,name:preset.name});
@@ -192,9 +296,82 @@ function resolvePreset(id){
  const preset=getPreset(id);
  return preset?resolve(preset.build,{baseWeapon:preset.baseWeapon}):null;
 }
+function qualityPreview(input,options={}){
+ const build=normalizeBuild(input);
+ if(!build||build.version!==2)return null;
+ const smithing=finiteNumber(options.smithing)?clamp(options.smithing,0,100):0;
+ const authored=regionalPatterns.find(pattern=>matchesPattern(build,pattern));
+ const extraParts=Object.entries(catalogV2[build.category].parts).reduce((sum,[slot,parts])=>{
+  const part=parts.find(item=>item.id===build[slot]);return sum+(part?.unlockId?4:0);
+ },0);
+ let difficulty=authored?.difficulty??(25+extraParts+(build.finish==='heavy'?5:0)+
+  (['greatsword','pike','lance'].includes(build.baseWeapon)?7:0));
+ difficulty=clamp(Math.round(difficulty),0,100);
+ return {quality:smithing>=difficulty?'fine':'standard',smithing:Math.round(smithing),difficulty,
+  margin:Math.round(smithing-difficulty),fineThreshold:difficulty};
+}
+function matchesPattern(build,pattern){
+ if(!build||!pattern||build.version!==2||build.category!==pattern.category||build.baseWeapon!==pattern.baseWeapon||
+  build.finish!==pattern.build.finish)return false;
+ return Object.entries(catalogV2[build.category]?.parts||{}).every(([slot])=>build[slot]===pattern.build[slot]);
+}
+function finiteNumber(value){return typeof value==='number'&&Number.isFinite(value)}
+function patternForEnemy(factionId,baseWeapon){
+ const pattern=regionalPatterns.find(item=>item.factionId===factionId&&item.baseWeapon===baseWeapon&&
+  Object.prototype.hasOwnProperty.call(catalogV2[item.category]?.baseWeapons||{},baseWeapon));
+ return pattern?copy(pattern):null;
+}
+function regionalFor(factionId,baseWeapon,options={}){
+ const pattern=regionalPatterns.find(item=>item.factionId===factionId&&item.baseWeapon===baseWeapon);
+ if(!pattern)return null;
+ const preview=qualityPreview(pattern.build,{smithing:options.smithing,difficulty:options.difficulty??pattern.difficulty});
+ const quality=options.quality==='fine'||options.quality==='standard'?options.quality:preview.quality;
+ const weapon=resolve({...pattern.build,quality},{...options,quality});
+ return weapon?{...weapon,patternId:pattern.id,unlockId:pattern.unlockId,source:{factionId:pattern.factionId,
+  settlementId:pattern.settlementId,name:pattern.sourceName},pattern:copy(pattern),qualityPreview:preview}:null;
+}
+function compounded(factors,min=.86,max=1.14){
+ const product=factors.reduce((value,factor)=>value*(finiteNumber(factor)?factor:1),1);
+ return clamp(1+(product-1)*.52,min,max);
+}
+function resolveV2(build,options={}){
+ const category=catalogV2[build.category],finish=finishByIdV2[build.finish],baseWeapon=build.baseWeapon;
+ const base=category.baseWeapons[baseWeapon],quality=options.quality==='fine'||options.quality==='standard'?options.quality:build.quality;
+ const modifiers={damage:[],handling:[],recovery:[],stamina:[],impact:[],guard:[]};
+ let measure=base.profile.reach,weight=base.profile.weight,cost={...baseCosts[build.category]},components=[];
+ for(const [slot,slotOptions] of Object.entries(category.parts)){
+  const part=slotOptions.find(item=>item.id===build[slot]);
+  if(!part)return null;
+  measure+=part.reach||0;weight+=part.weight||0;
+  for(const key of Object.keys(modifiers))modifiers[key].push(part[key]||1);
+  components.push({slot,id:part.id,name:part.name});
+  for(const key of Object.keys(cost))cost[key]+=part.cost?.[key]||0;
+ }
+ for(const key of Object.keys(modifiers))modifiers[key].push(finish[key]||1);
+ const fine=quality==='fine';
+ const qualityFactors=fine?{damage:1.02,handling:1.01,recovery:.98,stamina:.98,impact:1.02,guard:1.01}:
+  {damage:1,handling:1,recovery:1,stamina:1,impact:1,guard:1};
+ for(const key of Object.keys(modifiers))modifiers[key].push(qualityFactors[key]);
+ const damage=compounded(modifiers.damage),handling=compounded(modifiers.handling),recovery=compounded(modifiers.recovery),
+  stamina=compounded(modifiers.stamina),impact=compounded(modifiers.impact),guard=compounded(modifiers.guard,.85,1.15);
+ weight=Number(clamp(weight*finish.weight,.9,build.category==='axe'?5.2:4.2).toFixed(2));
+ measure=Math.round(clamp(measure,28,104));
+ for(const key of Object.keys(cost))cost[key]+=finish.cost?.[key]||0;
+ const names=components.map(part=>part.name),name=build.name||base.name+' · '+names.join(' / ')+' · '+finish.name;
+ const canonical=normalizeBuild({...build,quality});
+ const id='forge-v2-'+build.category+'-'+baseWeapon+'-'+components.map(part=>part.id).join('-')+'-'+build.finish+'-'+quality;
+ const profile={...base.profile,version:2,category:build.category,baseWeapon,reach:measure,damage:base.profile.damage*damage,
+  handling,baseHandling:base.profile.handling||1,weight,recovery,stamina,impact,guard,quality};
+ const stats={weaponReach:measure,weaponWeight:weight,weaponDamage:damage,weaponSpeed:handling,
+  weaponRecovery:recovery,weaponStamina:stamina,weaponImpact:impact,weaponGuard:guard};
+ return {id,name,version:2,category:build.category,baseWeapon,build:canonical,parts:Object.fromEntries(components.map(part=>[part.slot,part.id])),
+  components,finish:build.finish,quality,qualityPreview:qualityPreview(build,{smithing:options.smithing,difficulty:options.difficulty}),
+  profile,stats,cost};
+}
 function resolve(input,options={}){
  const build=normalizeBuild(input);
  if(!build)return null;
+ if(build.version===2)return resolveV2(build,options);
  const category=catalog[build.category],finish=finishById[build.finish];
  const requestedBase=typeof options==='string'?options:options?.baseWeapon;
  const baseWeapon=requestedBase||category.baseWeapon;
@@ -241,9 +418,21 @@ function resolve(input,options={}){
  return {id,name,category:build.category,baseWeapon,build,parts:Object.fromEntries(components.map(part=>[part.slot,part.id])),components,finish:build.finish,profile,stats,cost};
 }
 function quote(input,options={}){
+ const build=normalizeBuild(input);
+ if(build?.version===2){
+  const preview=qualityPreview(build,options),quality=options.quality==='fine'||options.quality==='standard'?
+   options.quality:finiteNumber(options.smithing)?preview.quality:build.quality;
+  const resolved=resolve({...build,quality},{...options,quality});
+  return resolved?{valid:true,build:resolved.build,id:resolved.id,name:resolved.name,profile:resolved.profile,stats:resolved.stats,
+   cost:resolved.cost,quality,qualityPreview:preview,version:2,baseWeapon:resolved.baseWeapon,patternId:resolved.build.patternId||null}:
+   {valid:false,build:null,id:null,name:'',profile:null,stats:null,cost:null,quality:'standard',qualityPreview:preview,version:2};
+ }
  const resolved=resolve(input,options);
  return resolved?{valid:true,build:resolved.build,id:resolved.id,name:resolved.name,profile:resolved.profile,stats:resolved.stats,cost:resolved.cost}: {valid:false,build:null,id:null,name:'',profile:null,stats:null,cost:null};
 }
 function clamp(value,min,max){return Math.max(min,Math.min(max,value))}
-window.UABattleForge={version:1,catalog,presets:listPresets(),categories:categories.slice(),defaultBuild,normalizeBuild,resolve,quote,getPreset,listPresets,resolvePreset};
+function listRegionalPatterns(){return regionalPatterns.map(pattern=>copy(pattern))}
+window.UABattleForge={version:1,catalog,catalogV2,presets:listPresets(),regionalPatterns:listRegionalPatterns(),categories:categories.slice(),
+ defaultBuild,defaultBuildV2,normalizeBuild,resolve,quote,qualityPreview,regionalFor,patternForEnemy,listRegionalPatterns,
+ getPreset,listPresets,resolvePreset};
 })();

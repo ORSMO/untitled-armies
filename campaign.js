@@ -8,6 +8,7 @@ const CORRIDORS=window.UACorridors,PLACE_ROLES=window.UACampaignPlaceRoles;
 const CAMPS=window.UABanditCamps,OUTLAWS=window.UACampaignBanditProfiles,STATS=window.UACharacterStats;
 const SPECIALISTS=window.UACharacterSpecialists,SPECIALIZATIONS=window.UACharacterPerks;
 const EQUIPMENT_RULES=window.UAEquipmentRequirements;
+const MELEE_WEAPONS=window.UAMeleeWeaponStats;
 const DUTY_SKILLS=Object.values(SPECIALISTS.ROLES).map(role=>role.skill);
 const placeRoles=PLACE_ROLES.create({settlements:S,factions:F,tileAt:W.tileAt});
 const KEY='ua-campaign-v1',VERSION=1,MAXPARTY=75,MAX_DEPLOYED=50,MAX_ACTIVE_WORLD_WARS=2;
@@ -206,13 +207,21 @@ function kingdomLoadout(faction,tier,unitId){
  const preset=rangedBase==='horsebow'?'horsebow-mounted':tier===2?'veteran-warbow':'foot-warbow';
  const bowBuild=rangedBase&&(player?.forge?.rangedTroops?.[key]||(!design&&FORGE.getPreset(preset)?.build));
  const bow=bowBuild&&FORGE.resolve(bowBuild,{baseWeapon:rangedBase});
- if(weapon){
-  loadout.stats=weapon.stats;
-  if(loadout.ranged)loadout.sidearmName=weapon.name;
-  else loadout.weaponName=weapon.name;
- }
+ if(weapon)applyMeleeLoadout(loadout,weapon);
  if(bow){loadout.weaponName=bow.name;loadout.rangedStats=bow.stats}
  return loadout;
+}
+function applyMeleeLoadout(loadout,weapon){
+ loadout.stats=weapon.stats;
+ if(weapon.build.version===2)loadout.meleeBuild=weapon.build;
+ if(loadout.ranged)loadout.sidearmName=weapon.name;
+ else loadout.weaponName=weapon.name;
+ return loadout;
+}
+function memberBattleLoadout(loadout,member){
+ const build=member?.meleeBuild;
+ const weapon=build&&build.baseWeapon===loadout.weapon&&FORGE.resolve(build);
+ return weapon?applyMeleeLoadout({...loadout},weapon):loadout;
 }
 const SHOP_ITEMS=['food','sword','axe','spear','bow','paddedArmor','leatherArmor','mailArmor','plateArmor','roundShield','kiteShield','quiver','rockPouch','arrows','stones',...TRADE_RESOURCES];
 const ITEM_SLOT_LABELS={weapon:'Weapon',armor:'Armor',shield:'Shield',quiver:'Pouch / quiver'};
@@ -406,7 +415,9 @@ function preparePlayer(p,fresh=false){
     const amount=saved?.dutyPractice?.[skill];
     return Number.isFinite(amount)&&amount>0?[[skill,clamp(Math.floor(amount),0,480)]]:[];
    }));
-   return {id,service:clamp(Number.isFinite(saved?.service)?Math.floor(saved.service):g.training[slot],0,36),dutyPractice};
+   const meleeBuild=FORGE.normalizeBuild(saved?.meleeBuild);
+   return {id,service:clamp(Number.isFinite(saved?.service)?Math.floor(saved.service):g.training[slot],0,36),dutyPractice,
+    ...(meleeBuild?.version===2?{meleeBuild}:{})};
   });
   if(!ARMORY.getBranch(g.faction,g.tier,g.unitId))delete g.unitId;
  }
@@ -1724,6 +1735,19 @@ function workshopButton(action,label,disabled=false,item='',quantity=0){
   (item?' data-workshop-item="'+item+'" data-workshop-quantity="'+quantity+'"':'')+
   (disabled?' disabled':'')+'>'+esc(label)+'</button>';
 }
+function renderForgeBatch(workshop,site){
+ const batch=workshop.forgeBatch;if(!batch)return '';
+ const quote=WORKSHOPS.quoteForgeBatch(batch,workshopPrices(site));if(!quote)return '';
+ const completed=batch.ready===batch.quantity;
+ const choice=batchTroopChoices(batch.build).find(entry=>entry.id===batch.kitId);
+ const progress=batch.ready+' of '+batch.quantity+' ready'+(choice?' · '+choice.name:'');
+ const cost=quote.total?'Remaining · '+workshopMaterials(quote.materials)+' · '+quote.labor+
+  ' denars labor · '+quote.total+' denars with purchased materials':'';
+ return '<article class="workshop-row"><span class="workshop-meta"><b>'+esc(quote.weapon.name)+'</b><small>'+esc(progress)+'</small>'+
+  (cost?'<small>'+esc(cost)+'</small>':'')+'</span><span class="workshop-actions">'+
+  (completed?workshopButton('issueForgeBatch',choice?'Issue weapons':'Collect weapons'):
+   workshopButton('closeForgeBatch',batch.ready?'End order and collect '+batch.ready:'Cancel batch'))+'</span></article>';
+}
 function renderWorkshop(site){
  const section=$('townWorkshop'),list=$('townWorkshopList'),eligible=workshopSite(site);
  section.hidden=!eligible;if(!eligible)return;
@@ -1733,7 +1757,7 @@ function renderWorkshop(site){
   list.innerHTML='<div class="workshop-row"><span class="workshop-actions">'+
    workshopButton('fund','Fund smithy',!workshopCanFund(p,WORKSHOP_STAKE))+
    '</span><span class="workshop-meta"><small>Deposit '+esc(cost)+'</small></span></div>'+
-   '<p class="subtle">Make weapons for the market or your company.</p>';
+  '<p class="subtle">Make weapons for the market or order a custom batch from Forged gear.</p>';
   return;
  }
  const recipeId=WORKSHOP_ITEMS.includes(workshop.recipeId)?workshop.recipeId:'sword';
@@ -1764,7 +1788,7 @@ function renderWorkshop(site){
   (workshop.output==='market'?' · '+quote.ownerSharePerSale+' denar share before costs':'')+'<br>Local stock · '+esc(stockLine)+'</p>'+reason+
   '<div class="workshop-row"><span class="workshop-meta"><b>'+Math.min(workshop.earnings,workshop.treasury).toLocaleString()+' denars to collect</b><small>'+
   workshop.producedTotal+' made · '+workshop.soldTotal+' sold</small></span><span class="workshop-actions">'+
-  workshopButton('earnings','Collect proceeds',Math.min(workshop.earnings,workshop.treasury)<1)+'</span></div>'+pickup;
+  workshopButton('earnings','Collect proceeds',Math.min(workshop.earnings,workshop.treasury)<1)+'</span></div>'+pickup+renderForgeBatch(workshop,site);
 }
 function handleWorkshopAction(event){
  const button=event.target.closest?.('[data-workshop-action]');
@@ -1774,7 +1798,8 @@ function handleWorkshopAction(event){
  if(!p||!workshopSite(site)||!smithyIsOpen(site.id)||button?.disabled)return true;
  const workshops=state.workshops,workshop=workshops[site.id];
  const before=workshop?JSON.parse(JSON.stringify(workshop)):null;
- const playerBefore={gold:p.gold,inventory:{...p.inventory},armory:{...p.armory}};
+ const playerBefore={gold:p.gold,inventory:{...p.inventory},armory:{...p.armory},roster:p.roster,
+  forge:{...p.forge,items:p.forge.items.slice()}};
  const savePrevious=()=>{
   if(before)workshops[site.id]=before;
   else delete workshops[site.id];
@@ -1798,6 +1823,9 @@ function handleWorkshopAction(event){
  }else if(action==='earnings'){
   result=WORKSHOPS.collectEarnings(workshops,site.id,p);
   message=result.valid?'Collected '+result.amount.toLocaleString()+' denars from workshop sales.':'';
+ }else if(action==='issueForgeBatch'||action==='closeForgeBatch'){
+  message=finishForgeBatch(workshop,action==='issueForgeBatch');
+  result={valid:!!message};
  }else if((action==='collect'||action==='issue')&&WORKSHOP_ITEMS.includes(item)&&workshop.companyStock[item]===quantity&&quantity>0){
   if(action==='collect'){
    result=WORKSHOPS.collect(workshops,site.id,p,item,quantity);
@@ -1895,7 +1923,7 @@ function normalizeCampaignForge(raw){
   if(typeof item?.id!=='string'||!/^forge:[1-9]\d{0,8}$/.test(item.id)||ids.has(item.id))continue;
   const build=FORGE.normalizeBuild(item.build);
   if(!build)continue;
-  items.push({id:item.id,build});
+  items.push({id:item.id,build,...(build.version===2&&item.recovered===true?{recovered:true}:{})});
   ids.add(item.id);nextId=Math.max(nextId,Number(item.id.slice(6))+1);
  }
  for(const faction of F){
@@ -1907,7 +1935,9 @@ function normalizeCampaignForge(raw){
    if(bow?.category==='bow'&&smithyBaseWeapon(kit,'bow'))rangedTroops[key]=bow;
   }
  }
- return {items,troops,rangedTroops,equipped:ids.has(raw?.equipped)?raw.equipped:null,nextId};
+ const validParts=new Set(regionalForgePatterns().flatMap(pattern=>pattern.parts.map(part=>part.id)));
+ const learned=Array.isArray(raw?.learned)?[...new Set(raw.learned.filter(id=>validParts.has(id)))]:[];
+ return {items,troops,rangedTroops,equipped:ids.has(raw?.equipped)?raw.equipped:null,nextId,learned};
 }
 function smithyAvailable(siteId){
  const site=S[siteId],p=state?.player;
@@ -1920,42 +1950,96 @@ function currentForgedWeapon(){
  const item=forge?.items.find(item=>item.id===forge.equipped);
  return item?FORGE.resolve(item.build):null;
 }
+function regionalForgePatterns(){return FORGE.regionalPatterns||[]}
+function patternHome(pattern){
+ const indexed=S[pattern.settlementId];
+ return indexed?.name===pattern.sourceName&&indexed.faction===pattern.factionId?indexed:
+  S.find(site=>site.faction===pattern.factionId&&site.name===pattern.sourceName);
+}
+function unknownForgeParts(build){
+ if(build?.version!==2)return [];
+ const learned=state.player.forge.learned;
+ return regionalForgePatterns().filter(pattern=>pattern.category===build.category).flatMap(pattern=>pattern.parts
+  .filter(part=>build[part.slot]===part.partId&&!learned.includes(part.id)).map(part=>({...part,source:pattern.sourceName})));
+}
+function smithyOptions(build,siteId){
+ const category=build?.category,kit=FORGE.catalogV2?.[category]||FORGE.catalog[category];
+ if(!kit)return null;
+ const learned=state.player.forge.learned;
+ const patterns=regionalForgePatterns().filter(pattern=>pattern.category===category);
+ const presets=patterns.map(pattern=>({id:pattern.id,name:pattern.name||pattern.build.name,source:pattern.sourceName,
+  build:pattern.build,known:pattern.parts.every(part=>learned.includes(part.id)),local:patternHome(pattern)?.id===siteId}));
+ const parts=Object.fromEntries(Object.entries(kit.parts).map(([slot,choices])=>[slot,choices.map(part=>{
+  const pattern=patterns.find(pattern=>pattern.parts.some(candidate=>candidate.slot===slot&&candidate.partId===part.id));
+  const regional=pattern?.parts.find(candidate=>candidate.slot===slot&&candidate.partId===part.id);
+  return {id:part.id,name:part.name,known:!regional||learned.includes(regional.id),source:pattern?.sourceName,
+   unlockId:regional?.id,local:!!pattern&&patternHome(pattern)?.id===siteId,
+   hint:regional?'Learn at '+pattern.sourceName+' or study recovered regional gear.':''};
+ })]));
+ return {templates:Object.entries(kit.baseWeapons).map(([id,template])=>({id,name:template.name})),parts,presets,
+  canTeach:smithyAvailable(siteId)&&presets.some(preset=>preset.local&&!preset.known)};
+}
+function learnSmithyPattern(siteId,id){
+ if(!smithyIsOpen(siteId))return false;
+ const pattern=regionalForgePatterns().find(pattern=>patternHome(pattern)?.id===siteId&&
+  (pattern.id===id||pattern.parts.some(part=>part.id===id)));
+ if(!pattern)return false;
+ const parts=pattern.parts.filter(part=>pattern.id===id||part.id===id).map(part=>part.id),learned=state.player.forge.learned;
+ const name=pattern.parts.find(part=>part.id===id)?.name||pattern.name;
+ if(parts.every(part=>learned.includes(part)))return false;
+ return commitSmithy('Learned '+name+'.',p=>{
+  p.forge.learned=[...new Set(learned.concat(parts))];
+ });
+}
 function equipmentAdvice(candidate){
  const p=state.player;
  const current={itemId:p.equipment.weapon,weapon:currentForgedWeapon()};
  const requirement=EQUIPMENT_RULES.check(p.profile,candidate);
  const bow=candidate.itemId==='bow'||candidate.weapon?.category==='bow';
- return {requirement,bowComparison:bow?EQUIPMENT_RULES.compareBows(p.profile,current,candidate,{perks:p.perks}):null};
+ return {requirement,bowComparison:bow?EQUIPMENT_RULES.compareBows(p.profile,current,candidate,{perks:p.perks}):null,
+  meleeComparison:!bow&&(candidate.weapon||forgeCategory(candidate.itemId))?
+   MELEE_WEAPONS.compare(p.profile,current,candidate,{perks:p.perks,specializations:p.specializations}):null};
 }
 function showGearAdvice(candidate){
- const {requirement,bowComparison}=equipmentAdvice(candidate);
- return CHAR_UI.renderGearRequirement(requirement)+CHAR_UI.renderBowComparison(bowComparison);
+ const {requirement,bowComparison,meleeComparison}=equipmentAdvice(candidate);
+ return CHAR_UI.renderGearRequirement(requirement)+CHAR_UI.renderBowComparison(bowComparison)+CHAR_UI.renderMeleeComparison(meleeComparison);
 }
 function equipRequirement(candidate){
  const requirement=EQUIPMENT_RULES.check(state.player.profile,candidate);
  if(!requirement.eligible)notify(requirement.reason||'Train the required skills before equipping this weapon.');
  return requirement.eligible;
 }
-function smithyQuote(build,siteId){
- const weapon=FORGE.resolve(build),p=state?.player;
- if(!weapon||!p)return null;
+function smithyQuote(build,siteId,preserveQuality=false){
+ const p=state?.player,recipe=FORGE.normalizeBuild(build);
+ if(!recipe||!p)return null;
+ const v2=recipe.version===2;
+ const craftsmanship=v2?(preserveQuality?{quality:recipe.quality}:
+  FORGE.qualityPreview(recipe,{smithing:p.profile.skills.smithing})):null;
+ const weapon=FORGE.resolve(v2?{...recipe,quality:craftsmanship.quality}:recipe);
+ if(!weapon)return null;
+ const locked=unknownForgeParts(recipe),available=smithyAvailable(siteId);
  const materials=Object.fromEntries(FORGE_MATERIALS.map(id=>[id,weapon.cost[id]]));
  const gold=Math.max(1,Math.round(weapon.cost.gold*(1-.18*heroEffect('smithing'))));
- const fullGold=gold+Math.ceil(FORGE_MATERIALS.reduce((sum,id)=>sum+materials[id]*ITEMS[id].price,0)*1.5);
- const available=smithyAvailable(siteId);
- return {weapon,materials,gold,fullGold,...equipmentAdvice({weapon}),
-  canMaterials:available&&p.gold>=gold&&FORGE_MATERIALS.every(id=>(p.inventory[id]||0)>=materials[id]),
-  canGold:available&&p.gold>=fullGold};
+ const market=v2&&available?ensureMarket(S[siteId]):null;
+ const fullGold=gold+Math.ceil(FORGE_MATERIALS.reduce((sum,id)=>sum+materials[id]*(market?marketPrice(S[siteId],id):ITEMS[id].price),0)*1.5);
+ const canSupply=!market||FORGE_MATERIALS.every(id=>(market.stock[id]||0)>=materials[id]);
+ const buildStatus=locked.length?'Learn '+locked[0].name+' at '+locked[0].source+'.':
+  !canSupply?'The local market is short on materials. You can bring your own.':'';
+ return {weapon,materials,gold,fullGold,craftsmanship,buildStatus,...equipmentAdvice({weapon}),
+  canMaterials:available&&!locked.length&&p.gold>=gold&&FORGE_MATERIALS.every(id=>(p.inventory[id]||0)>=materials[id]),
+  canGold:available&&!locked.length&&canSupply&&p.gold>=fullGold};
 }
-function commitSmithy(message,apply){
+function commitSmithy(message,apply,market=null){
  const p=state.player,forge=p.forge;
  const before={gold:p.gold,inventory:{...p.inventory},equipment:{...p.equipment},armory:{...p.armory},
   profile:{...p.profile,skills:{...p.profile.skills},skillXp:{...p.profile.skillXp}},statPracticeDay:{...p.statPracticeDay},
   bowMarketPurchases:{...p.bowMarketPurchases},
   forge:{...forge,items:forge.items.slice(),troops:{...forge.troops},rangedTroops:{...forge.rangedTroops}}};
+ const stock=market?{...market.stock}:null;
  apply(p);
  if(!saveGame(true)){
-  Object.assign(p,before);notify('Could not save the equipment change.');return false;
+  Object.assign(p,before);if(stock)market.stock=stock;
+  notify('Could not save the equipment change.');return false;
  }
  log(message);notify(message);inspectorDirty=true;refreshUI();
  return true;
@@ -1963,15 +2047,17 @@ function commitSmithy(message,apply){
 function craftSmithyWeapon(siteId,build,payment){
  const quote=smithyQuote(build,siteId);
  if(!smithyIsOpen(siteId)||!quote||!(payment==='materials'?quote.canMaterials:payment==='gold'&&quote.canGold)){
-  notify('The smithy cannot complete this order. Check your gold and materials.');return null;
+  notify(quote?.buildStatus||'The smithy cannot complete this order. Check your gold and materials.');return null;
  }
- const id='forge:'+state.player.forge.nextId,recipe=FORGE.normalizeBuild(build);
+ const id='forge:'+state.player.forge.nextId,recipe=quote.weapon.build;
+ const market=payment==='gold'&&recipe.version===2?ensureMarket(S[siteId]):null;
  const crafted=commitSmithy('Forged '+quote.weapon.name+'.',p=>{
   p.gold-=payment==='materials'?quote.gold:quote.fullGold;
   if(payment==='materials')for(const key of FORGE_MATERIALS)p.inventory[key]-=quote.materials[key];
+  if(market)for(const key of FORGE_MATERIALS)market.stock[key]=Math.max(0,(market.stock[key]||0)-quote.materials[key]);
   p.forge.nextId++;p.forge.items.push({id,build:recipe});
   practiceHero('smithing',14,true);
- });
+ },market);
  return crafted?id:null;
 }
 function smithyTroopChoices(category){
@@ -1984,21 +2070,77 @@ function smithyTroopChoices(category){
  }
  return [...choices.values()];
 }
+function batchTroopChoices(build){
+ const choices=new Map(),weapon=FORGE.resolve(build);
+ if(!weapon)return [];
+ for(const group of state.player.roster){
+  const kit=kingdomLoadout(group.faction,group.tier,group.unitId);
+  if(kit.weapon!==build.baseWeapon)continue;
+  const id=ARMORY.designKey(group.faction,group.tier,group.unitId);
+  const count=group.members.filter(member=>FORGE.resolve(member.meleeBuild)?.id!==weapon.id).length;
+  if(count)choices.set(id,{id,name:troopName(group),count:(choices.get(id)?.count||0)+count});
+ }
+ return [...choices.values()];
+}
+function queueSmithyBatch(siteId,id,kitId){
+ if(!smithyIsOpen(siteId)||!workshopSite(S[siteId]))return false;
+ const workshop=WORKSHOPS.get(state.workshops,siteId),p=state.player;
+ const build=p.forge.items.find(item=>item.id===id)?.build;
+ if(build?.version!==2||unknownForgeParts(build).length){
+  notify('Learn this weapon’s parts before ordering a batch.');return false;
+ }
+ const choice=batchTroopChoices(build).find(entry=>entry.id===kitId),previousStatus=workshop?.blockedReason;
+ if(!choice||!WORKSHOPS.queueForgeBatch(workshop,{build,kitId,quantity:choice.count}))return false;
+ if(!saveGame(true)){
+  workshop.forgeBatch=null;workshop.blockedReason=previousStatus;notify('Could not save your workshop order.');return false;
+ }
+ const message='Ordered '+choice.count+' weapons for '+choice.name+'.';
+ log(message);notify(message);setTownView('market');renderWorkshop(S[siteId]);
+ $('townWorkshopNotice').textContent=message;
+ return true;
+}
+function finishForgeBatch(workshop,issue){
+ const batch=workshop.forgeBatch,p=state.player;
+ if(!batch||issue&&batch.ready!==batch.quantity)return '';
+ const build=batch.build,weapon=FORGE.resolve(build);
+ let remaining=batch.ready;
+ if(issue&&remaining){
+  p.roster=p.roster.map(group=>{
+   if(ARMORY.designKey(group.faction,group.tier,group.unitId)!==batch.kitId||
+    kingdomLoadout(group.faction,group.tier,group.unitId).weapon!==build.baseWeapon)return group;
+   const members=group.members.map(member=>{
+    if(!remaining||FORGE.resolve(member.meleeBuild)?.id===weapon.id)return member;
+    if(member.meleeBuild)p.forge.items.push({id:'forge:'+p.forge.nextId++,build:member.meleeBuild});
+    remaining--;return {...member,meleeBuild:build};
+   });
+   return {...group,members};
+  });
+ }
+ for(let i=0;i<remaining;i++)p.forge.items.push({id:'forge:'+p.forge.nextId++,build});
+ workshop.forgeBatch=null;workshop.blockedReason='idle';
+ const issued=batch.ready-remaining;
+ return [issued?'Issued '+issued+' × '+weapon.name:'',remaining?'Collected '+remaining+' × '+weapon.name:'']
+  .filter(Boolean).join(' · ')||'Custom workshop order cancelled.';
+}
 function smithyInventory(siteId){
  const p=state?.player;
  if(!p)return [];
  const available=smithyAvailable(siteId);
- const crafted=p.forge.items.map(({id,build})=>{
+ const crafted=p.forge.items.map(({id,build,recovered})=>{
   const weapon=FORGE.resolve(build),equipped=p.forge.equipped===id;
   const salvage=Object.fromEntries(FORGE_MATERIALS.filter(key=>weapon.cost[key]>=2).map(key=>[key,Math.floor(weapon.cost[key]/2)]));
-  const cost=smithyQuote(build,siteId);
+  const cost=smithyQuote(build,siteId,true),unknown=recovered?unknownForgeParts(build)[0]:null;
+  const workshop=available&&WORKSHOPS.get(state.workshops,siteId);
+  const batchChoices=build.version===2&&workshop&&!workshop.forgeBatch&&!unknownForgeParts(build).length?batchTroopChoices(build):[];
   return {id,name:weapon.name,quantity:1,crafted:true,weapon,equipped,
-   requirement:cost.requirement,bowComparison:equipped?null:cost.bowComparison,canEquip:!equipped&&cost.requirement.eligible,
-   sellPrice:Math.floor(cost.fullGold*.42),salvage,troopChoices:available&&!equipped?smithyTroopChoices(weapon.category):[]};
+   requirement:cost.requirement,bowComparison:equipped?null:cost.bowComparison,meleeComparison:equipped?null:cost.meleeComparison,
+   craftsmanship:cost.craftsmanship,canEquip:!equipped&&cost.requirement.eligible,
+   studiable:!!unknown&&!equipped,studyName:unknown?.name,batchChoices,
+   sellPrice:Math.floor(cost.fullGold*.42),salvage,troopChoices:available&&!equipped&&build.version!==2?smithyTroopChoices(weapon.category):[]};
  });
  const stock=Object.entries(FORGE_GEAR_SALVAGE).filter(([id])=>p.inventory[id]>=1).map(([id,salvage])=>{
   const item=ITEMS[id];
-  return {id,name:item.name,quantity:p.inventory[id],crafted:false,equipped:false,canEquip:!item.lootOnly,
+  return {id,name:item.name,quantity:p.inventory[id],crafted:false,equipped:false,canEquip:!item.lootOnly,...equipmentAdvice({itemId:id}),
    sellPrice:Math.floor(item.price*.42),salvage,troopChoices:[]};
  });
  return crafted.concat(stock);
@@ -2031,9 +2173,16 @@ function removeSmithyGear(p,row){
  else p.inventory[row.id]--;
 }
 function processSmithyGear(siteId,id,action){
- if(!smithyIsOpen(siteId)||!['sell','salvage'].includes(action))return false;
+ if(!smithyIsOpen(siteId)||!['sell','salvage','study'].includes(action))return false;
  const row=smithyInventory(siteId).find(item=>item.id===id&&!item.equipped);
  if(!row||action==='salvage'&&!Object.keys(row.salvage).length)return false;
+ if(action==='study'){
+  const part=row.studiable&&unknownForgeParts(row.weapon.build)[0];
+  if(!part)return false;
+  return commitSmithy('Studied '+part.name+' from '+row.name+'.',p=>{
+   removeSmithyGear(p,row);p.forge.learned=p.forge.learned.concat(part.id);practiceHero('smithing',12,true);
+  });
+ }
  const gain=action==='sell'?row.sellPrice+' denars':Object.entries(row.salvage).map(([key,value])=>value+' '+key).join(', ');
  return commitSmithy((action==='sell'?'Sold ':'Salvaged ')+row.name+' for '+gain+'.',p=>{
   removeSmithyGear(p,row);
@@ -2178,7 +2327,12 @@ function upgradeRoster(index,quantity=1,optionId){
  for(let slot=healthy-1;slot>=0&&transfers.length<number;slot--){
   if(g.training[slot]<option.trainingNeeded)continue;
   g.training.splice(slot,1);
-  transfers.unshift(g.members.splice(slot,1)[0]);
+  const member=g.members.splice(slot,1)[0];
+  if(member.meleeBuild&&member.meleeBuild.baseWeapon!==option.loadout.weapon){
+   p.forge.items.push({id:'forge:'+p.forge.nextId++,build:member.meleeBuild});
+   delete member.meleeBuild;
+  }
+  transfers.unshift(member);
  }
  g.count-=number;
  addHealthyTroops(g.faction,g.tier+1,option.id==='standard'?undefined:option.id,number,transfers);
@@ -2296,10 +2450,12 @@ function launchCampaignBattle(party,deploymentPlanner=false){
  const troops=[];
  for(let groupIndex=0;groupIndex<state.player.roster.length;groupIndex++){
   const g=state.player.roster[groupIndex],n=Math.max(0,g.count-(g.wounded||0));
-  const loadout=kingdomLoadout(g.faction,g.tier,g.unitId);
-  for(let slot=0;slot<n&&troops.length<MAXPARTY;slot++)
+  const groupLoadout=kingdomLoadout(g.faction,g.tier,g.unitId);
+  for(let slot=0;slot<n&&troops.length<MAXPARTY;slot++){
+   const loadout=memberBattleLoadout(groupLoadout,g.members[slot]);
    troops.push({groupIndex,slot,memberId:g.members[slot].id,faction:g.faction,tier:g.tier,unitId:g.unitId,
     loadout,profile:troopCharacter(g,slot,loadout)});
+  }
  }
  const sessionId='battle-'+Date.now().toString(36)+'-'+Math.floor(Math.random()*1e7).toString(36);
  const battlePoint=party.campAssaultId!=null?party:state.player;
@@ -2331,7 +2487,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   try{localStorage.removeItem('ua-campaign-battle-session-v1')}catch(e){}
   notify('Browser storage is needed for campaign battles.');return;
  }
- window.location.href='campaign-battle.html?campaign=1&v=4.30'+(deploymentPlanner?'&deploy=1':'');
+ window.location.href='campaign-battle.html?campaign=1&v=4.31'+(deploymentPlanner?'&deploy=1':'');
 }
 function skirmish(id,deploymentPlanner=false){
  const party=state?.parties.find(p=>p.id===id&&p.active);
@@ -2396,12 +2552,20 @@ function clearBattleRecords(){
   localStorage.removeItem('ua-campaign-battle-session-v1');
  }catch(e){}
 }
-function collectBattleGear(result,party){
- const recovered=new Map();
+function collectBattleGear(result,party,session){
+ const recovered=new Map(),crafted=[];
  if(Array.isArray(result.enemyLoot)){
   for(const piece of result.enemyLoot.slice(0,3)){
    const id=BATTLE_LOOT[piece?.kind]?.[piece?.id];
    if(!Object.hasOwn(ITEMS,id)||piece.quantity!==1)continue;
+   const pattern=piece.kind==='weapon'&&piece.meleeBuild&&session?.sessionId===result.sessionId&&
+    session.partyId===result.partyId&&session.kind==='patrol'&&FORGE.patternForEnemy(session.faction,id);
+   const build=pattern&&FORGE.normalizeBuild(piece.meleeBuild);
+   if(build?.version===2&&build.baseWeapon===id&&build.finish===pattern.build.finish&&
+    Object.keys(FORGE.catalogV2[build.category].parts).every(slot=>build[slot]===pattern.build[slot])){
+    const forge=state.player.forge,weapon=FORGE.resolve({...pattern.build,quality:build.quality});
+    forge.items.push({id:'forge:'+forge.nextId++,build:weapon.build,recovered:true});crafted.push(weapon.name);continue;
+   }
    recovered.set(id,(recovered.get(id)||0)+1);
   }
  }else{
@@ -2411,7 +2575,7 @@ function collectBattleGear(result,party){
   recovered.set(id,id==='arrows'?12:id==='stones'?6:1);
  }
  for(const [id,amount] of recovered)grantItem(id,amount);
- return [...recovered].map(([id,amount])=>ITEMS[id].name+(amount>1&&ITEMS[id].slot?' ×'+amount:''));
+ return [...crafted,...[...recovered].map(([id,amount])=>ITEMS[id].name+(amount>1&&ITEMS[id].slot?' ×'+amount:''))];
 }
 function recoverBanditStash({gold,goods}){
  state.player.gold+=gold;
@@ -2512,7 +2676,7 @@ function consumeBattleResult(){
     roadParty.cargo=null;roadParty.tradeTargetId=null;
    }
   }
-   const gear=collectBattleGear(result,party);
+   const gear=collectBattleGear(result,party,session);
    captives=PRISONERS.capture(p.prisoners,result,party);
    p.prisoners=captives.state;
    reason='Victory. Recovered '+loot+' denars and earned '+exp+' experience.'+
@@ -3069,7 +3233,8 @@ function crossLandmark(place){
 function renderActions(items){return items.map(a=>'<button class="btn'+(a.primary?' primary':'')+'" data-act="'+a.act+'"'+(a.id!==undefined?' data-id="'+a.id+'"':'')+(a.disabled?' disabled':'')+'>'+esc(a.label)+'</button>').join('')}
 const smithyUI=window.UASmithyUI?.create({
  quote:smithyQuote,craft:craftSmithyWeapon,inventory:smithyInventory,equip:equipSmithyWeapon,
- process:processSmithyGear,assign:assignSmithyWeapon,resources:()=>state.player.inventory,refreshCharacter:showCharacter
+ process:processSmithyGear,assign:assignSmithyWeapon,options:smithyOptions,learn:learnSmithyPattern,batch:queueSmithyBatch,
+ resources:()=>state.player.inventory,refreshCharacter:showCharacter
 });
 function setTownView(name,focusTab=false){
  const tabs=[...document.querySelectorAll('.town-nav [data-town-view]:not([hidden])')],panels=[...document.querySelectorAll('[data-town-panel]')];
@@ -3362,8 +3527,9 @@ function updateTrooperInspector(details){
  const group=state.player.roster[Number(details.dataset.trooperGroup)];
  const slot=Number(details.querySelector('[data-trooper-slot]').value);
  if(!group?.members[slot])return;
- const build=kingdomLoadout(group.faction,group.tier,group.unitId);
- details.querySelector('[data-trooper-stats]').innerHTML=CHAR_UI.renderStats(troopCharacter(group,slot,build),{readOnly:true});
+ const member=group.members[slot],build=memberBattleLoadout(kingdomLoadout(group.faction,group.tier,group.unitId),member);
+ details.querySelector('[data-trooper-stats]').innerHTML=(member.meleeBuild?'<p>'+esc(loadoutDescription(build))+'</p>':'')+
+  CHAR_UI.renderStats(troopCharacter(group,slot,build),{readOnly:true});
 }
 function specialistPanel(){
  const choices=availableSpecialists(),assigned=state.player.specialistAssignments;
@@ -3503,7 +3669,8 @@ function showCharacter(){
   const item=ITEMS[id];if(!item)return'';
   const equippable=item.slot&&!item.lootOnly;
   const requirement=equippable?EQUIPMENT_RULES.check(p.profile,{itemId:id}):null;
-  const advice=id==='bow'?showGearAdvice({itemId:id}):requirement?.requirements.length?CHAR_UI.renderGearRequirement(requirement):'';
+  const advice=id==='bow'||forgeCategory(id)?showGearAdvice({itemId:id}):
+   requirement?.requirements.length?CHAR_UI.renderGearRequirement(requirement):'';
   let detail=item.lootOnly?'Sell or salvage at a smithy':'';
   if(equippable){
    if(item.slot==='quiver')detail='Choose your ammo type';

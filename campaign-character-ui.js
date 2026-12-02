@@ -174,6 +174,35 @@ function renderBowComparison(comparison){
   (comparison.context?'<small>'+escapeHTML(comparison.context)+'</small>':'')+'</section>';
 }
 
-window.UACharacterUI={init,readAppearance,showAppearance,portraitMarkup,renderStats,renderCharacterSummary,renderGearRequirement,renderBowComparison};
+function renderMeleeComparison(comparison){
+ if(!comparison)return'';
+ if(!comparison.valid||!comparison.next)return '<section class="smithy-melee-comparison" role="status">'+
+  escapeHTML(comparison.reason||'Melee comparison unavailable')+'</section>';
+ const current=comparison.current,next=comparison.next,delta=comparison.delta||{};
+ const definitions=[
+  ['Reach','reach','',0,true],['Attack time','attackTime','s',2,false],['Recovery','recovery','s',2,false],
+  ['Stamina','stamina','',1,false],['Damage','damage','',2,true],
+  ['Shield pressure','shieldPressure','',1,true],['Windup','windup','s',2,false],['Weight','weight','',2,false]
+ ];
+ const row=([label,key,unit,digits,higher])=>{
+  if(!Number.isFinite(next[key]))return '';
+  const value=Number(next[key]),change=Number(delta[key]),hasCurrent=current&&Number.isFinite(Number(current[key]));
+  const visibleChange=Math.abs(change)>=.5*10**-digits;
+  const better=hasCurrent&&visibleChange&&(higher?change>0:change<0);
+  const worse=hasCurrent&&visibleChange&&!better;
+  const show=number=>Number(number).toFixed(digits);
+  const changeText=visibleChange?(change>0?'+':'−')+show(Math.abs(change))+unit:'—';
+  return '<div class="smithy-melee-row '+(better?'is-better':worse?'is-worse':'')+'"><span>'+escapeHTML(label)+'</span><span title="'+
+   (hasCurrent?'Equipped '+show(current[key])+unit:'')+'">'+show(value)+unit+'</span><b>'+escapeHTML(changeText)+'</b></div>';
+ };
+ return '<section class="smithy-melee-comparison" aria-label="Melee combat comparison"><header><small>'+
+  (current?escapeHTML(current.name||'Equipped weapon'):'No melee weapon equipped')+'</small><span aria-hidden="true">→</span><strong>'+
+  escapeHTML(next.name||'Candidate weapon')+(next.moveLabel?' · '+escapeHTML(next.moveLabel):'')+'</strong></header>'+
+  '<div class="smithy-melee-grid">'+definitions.slice(0,5).map(row).join('')+'</div>'+
+  '<details class="smithy-melee-details"><summary>Attack details</summary><div class="smithy-melee-grid">'+
+  definitions.slice(5).map(row).join('')+'</div>'+(comparison.context?'<small class="smithy-context">'+escapeHTML(comparison.context)+'</small>':'')+'</details></section>';
+}
+
+window.UACharacterUI={init,readAppearance,showAppearance,portraitMarkup,renderStats,renderCharacterSummary,renderGearRequirement,renderBowComparison,renderMeleeComparison};
 init();
 })();
