@@ -20,6 +20,10 @@
     ['adult', { weight: 2, troopCap: 16 }]
   ]);
   const ledgerIndexes = new WeakMap();
+  function profileEffect(person, key) {
+    const value = window.UACharacterStats?.effect?.(person?.profile,key);
+    return Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+  }
 
   function bounded(value, minimum, maximum, fallback) {
     return Number.isFinite(value) ? Math.max(minimum, Math.min(maximum, Math.floor(value))) : fallback;
@@ -64,7 +68,8 @@
       seen.add(person.id);
       if (!byHouse.has(person.houseId)) byHouse.set(person.houseId, []);
       const role = ROLES.has(person.role) ? person.role : 'adult';
-      byHouse.get(person.houseId).push({ personId: person.id, role, strength: 1, target: 1 });
+      byHouse.get(person.houseId).push({ personId: person.id, role, strength: 1, target: 1,
+        stewardship: profileEffect(person, 'stewardship') });
     }
     for (const retinues of byHouse.values()) {
       retinues.sort((a, b) => ROLES.get(b.role).weight - ROLES.get(a.role).weight ||
@@ -90,6 +95,14 @@
       return site && SITE_TAX.has(site.type) ? sum + siteIncome(site, production) : sum;
     }, 0);
     return bounded(income, 0, 480, 0);
+  }
+
+  function managedIncome(income, retinues) {
+    if (!retinues?.length) return income;
+    const stewardship = retinues.reduce((sum, retinue) => sum +
+      (Number.isFinite(retinue.stewardship) ? Math.max(-1, Math.min(1, retinue.stewardship)) : 0), 0) / retinues.length;
+    // Skilled household stewards improve local collection by at most five percent.
+    return bounded(Math.round(income * (1 + stewardship * .05)), 0, 504, income);
   }
 
   function troopCounts(retinues, available, limits) {
@@ -155,7 +168,8 @@
     const savedDay = bounded(saved?.day, 1, currentDay, currentDay);
     const ledger = { day: savedDay, houses: ordered.map(({ id }) => {
       const locations = holdings.get(id);
-      return createHouse(id, locations, holdingIncome(locations, sites, production), byHouse.get(id) || [], previous.get(id));
+      const roster = byHouse.get(id) || [];
+      return createHouse(id, locations, managedIncome(holdingIncome(locations, sites, production), roster), roster, previous.get(id));
     }) };
     return advance(ledger, world, currentDay, production);
   }
@@ -197,7 +211,7 @@
     if (elapsed <= 0) return ledger;
     const sites = settlementMap(world);
     const houses = ledger.houses.map(house => {
-      const income = holdingIncome(house.holdings, sites, production);
+      const income = managedIncome(holdingIncome(house.holdings, sites, production), house.retinues);
       let next = house;
       for (let tick = 0; tick < elapsed; tick++) next = collectAndPay(next, income);
       return next;

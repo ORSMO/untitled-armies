@@ -8,6 +8,10 @@ const circuits=[
 const circuitByHouse=new Map(circuits.map(circuit=>[circuit.houseId,circuit]));
 const MAX_ROAMING_PER_REALM=3;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function profileEffect(person,key){
+ const value=window.UACharacterStats?.effect?.(person?.profile,key);
+ return Number.isFinite(value)?Math.max(-1,Math.min(1,value)):0;
+}
 
 function settlement(world,id){
  if(!Number.isInteger(id))return null;
@@ -128,8 +132,18 @@ function memberCircuit(house,person,index){
  const purpose=person.role==='head'?'visit':person.role==='partner'?'supplies':
   person.generation===-1?'visit':index%2?'inspection':'patrol';
  const stopType=purpose==='visit'?'town':purpose==='patrol'?'castle':'village';
- return {purpose,stopType,firstDelay:2+(house.id*13+index*7)%25,stopDelay:3+index%4,homeDelay:11+(house.id+index*3)%10,
-  speed:73+index%7,strength:12};
+ const baseHomeDelay=11+(house.id+index*3)%10;
+ const baseSpeed=73+index%7;
+ return {purpose,stopType,firstDelay:2+(house.id*13+index*7)%25,stopDelay:3+index%4,
+  baseHomeDelay,baseSpeed,homeDelay:baseHomeDelay,speed:baseSpeed,strength:12};
+}
+function updateCircuitFromProfile(record){
+ const circuit=record?.circuit;
+ if(!circuit||circuit.pilot)return;
+ const stewardship=profileEffect(record,'stewardship'),scouting=profileEffect(record,'scouting');
+ // Stewards cycle back to their seat sooner; scouts make slightly faster trips.
+ circuit.homeDelay=Math.max(7,Math.min(24,Math.round(circuit.baseHomeDelay*(1-stewardship*.12))));
+ circuit.speed=Math.max(62,Math.min(88,Math.round(circuit.baseSpeed*(1+scouting*.06))));
 }
 function create(world,houses,saved,nowHours=0,options={}){
  const records=[],taken=new Set();
@@ -146,7 +160,7 @@ function create(world,houses,saved,nowHours=0,options={}){
   if(!house||!home||home.faction!==house.faction)continue;
   const id=person.role==='head'?-100-house.id:-1000-house.id*32-index;
   const record={
-   houseId:house.id,personId:person.id,homeId:home.id,siteId:home.id,destinationId:null,lastSeenSiteId:home.id,
+   houseId:house.id,personId:person.id,profile:person.profile||null,homeId:home.id,siteId:home.id,destinationId:null,lastSeenSiteId:home.id,
    purpose:'home',circuitSiteId:null,nextMoveAt:now+circuit.firstDelay,circuit,holdings:options.holdings?.(house.id)||[],cargo:null,
    party:{
     id,kind:'noble',houseId:house.id,personId:person.id,faction:house.faction,
@@ -154,6 +168,7 @@ function create(world,houses,saved,nowHours=0,options={}){
     active:false,path:[],pathIndex:0
    }
   };
+  updateCircuitFromProfile(record);
   const savedRecord=previous.find(entry=>entry.personId===person.id||
    (!entry.personId&&entry.houseId===house.id&&person.role==='head'));
   const cargo=savedRecord?.cargo;
@@ -213,6 +228,7 @@ function step(world,records,nowHours,dt,{scoreStop,onArrival}={}){
  let changed=false;
  const activeByRealm=new Map();
  for(const record of records){
+  updateCircuitFromProfile(record);
   const circuit=record.circuit;
   const party=record.party;
   if(!party.active)continue;
