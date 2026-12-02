@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0e1816">
-<title>Untitled Armies — Battle · V4.28</title>
+<title>Untitled Armies — Battle · V4.29</title>
 <style>
 :root{color-scheme:dark;--paper:#ecf5e6;--muted:#97aaa1;--accent:#8fecbe;--card:#182725;--edge:#365247}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0c1514;color:var(--paper);font:500 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
@@ -720,6 +720,7 @@ body.deployment-active .rail{display:none!important}
 <script src="battle-terrain-art.js?v=4.27"></script>
 <script src="battle-terrain-routing.js?v=4.27"></script>
 <script src="battle-tactics.js?v=4.28"></script>
+<script src="character-stats.js?v=4.29"></script>
 <script src="battle-deployment-ui.js?v=4.12" defer></script>
 <script>
 (()=>{
@@ -801,6 +802,7 @@ function createPracticeSession(){
  const heroWeapon=['sword','spear','axe','bow'].includes(preset?.baseWeapon)?preset:null;
  return {
   playerName:'Practice commander',heroHealth:practiceNumber('health',100,1,100),
+  heroProfile:window.UACharacterStats.createProfile(),
   kind:['bandit','patrol','caravan'].includes(kind)?kind:'bandit',faction:practiceNumber('enemyFaction',2,0,9),
   enemyCount:practiceNumber('enemyCount',50,1,50),
   ...(bandit?{banditProfileId:bandit.id,banditCampLevel:practiceNumber('campLevel',3,1,5),
@@ -835,7 +837,7 @@ if(!campaignMode){window.location.replace('index.html');return}
 if(!practiceMode)try{
  const result=JSON.parse(localStorage.getItem(battleResultKey)||'null');
  if(result?.sessionId===campaignSession.sessionId){
-  window.location.replace('index.html?battleReturn=1&v=4.28');return;
+  window.location.replace('index.html?battleReturn=1&v=4.29');return;
  }
 }catch(e){}
 let campaignReported=false,campaignControlMode='auto',heroPointer=null;
@@ -868,6 +870,7 @@ const campaignMarches=new Map();
 const campaignFormations=new Map();
 let battleRocks=[],routeBudget=0,formationDestination=null,battlefieldOverview=false;
 let campaignStonesRemaining=Math.max(0,Number(campaignSession.inventory?.stones)||0);
+let heroPractice={},heroMountedDistance=0;
 let battleMessageTimer;
 const heroKeys=new Set();
 const heroTouches=new Map();
@@ -1022,6 +1025,7 @@ function updateHeroControl(s,dt){
   s.x=clamp(oldX+mx/mag*speed*dt,14,W-14);
   s.y=clamp(oldY+my/mag*speed*dt,14,H-14);
   terrainResolve(s,oldX,oldY,true);
+  recordHeroRiding(s,Math.hypot(s.x-oldX,s.y-oldY));
   s.vx=(s.x-oldX)/Math.max(dt,.001);
   s.vy=(s.y-oldY)/Math.max(dt,.001);
  }else{s.vx=0;s.vy=0}
@@ -1070,7 +1074,8 @@ function nearestHeroThreat(hero){
 }
 function planAutoHero(hero,target,dist){
  const allies=friends.filter(unit=>!unit.dead&&!unit.routed&&!unit.broken&&!unit.surrendered);
- const wounded=hero.hp/hero.maxHp<=.35;
+ const tactics=characterEffect(hero,'tactics');
+ const wounded=hero.hp/hero.maxHp<=.35+tactics*.04;
  if(allies.length===0){
   hero.campaignIsolatedAt??=t;
   const rearCamp=home('friend');
@@ -1105,7 +1110,7 @@ function planAutoHero(hero,target,dist){
  const line=troopCenter(screen,home('friend'));
  const enemy=squadStates.friend?.enemyCenter||target||home('foe');
  const heading=formationHeading(line,enemy,0),dx=Math.cos(heading),dy=Math.sin(heading);
- const flanked=target&&dist<125&&(target.x-line.x)*dx+(target.y-line.y)*dy< -25;
+ const flanked=target&&dist<125+tactics*18&&(target.x-line.x)*dx+(target.y-line.y)*dy< -25;
  const fallingBack=wounded||flanked;
  hero.campaignStance=fallingBack?'Falling back':'Screened';
  const gap=fallingBack?158:72;
@@ -1124,7 +1129,8 @@ function planEnemyCommander(commander,dist){
  const cover=[groups.infantry,groups.cavalry,groups.archer,groups.horseArcher].find(group=>group.count);
  if(!cover)return null;
  const heading=formationHeading(cover.center,state.enemyCenter,Math.PI);
- const fallingBack=commander.hp<commander.maxHp*.30&&dist<150;
+ const tactics=characterEffect(commander,'tactics');
+ const fallingBack=commander.hp<commander.maxHp*(.30+tactics*.035)&&dist<150+tactics*22;
  const gap=fallingBack?142:66;
  const x=clamp(cover.center.x-Math.cos(heading)*gap,22,W-22);
  const y=clamp(cover.center.y-Math.sin(heading)*gap,24,H-24);
@@ -1140,7 +1146,9 @@ function throwCampaignRock(){
   Math.atan2(camera.y+heroPointer.y-s.y,camera.x+heroPointer.x-s.x):
   Math.atan2(target.y-s.y,target.x-s.x);
  const speed=410;
- projectiles.push({id:-(900000+Math.floor(t*1000)),shooter:s,shooterId:s.id,team:s.team,kind:'rock',damage:.33+(campaignSession.stats?.strength||5)*.012,momentum:45,
+ const damage=s.characterEffects ? .39*(1+characterEffect(s,'strength')*.19):
+  .33+(campaignSession.stats?.strength||5)*.012;
+ projectiles.push({id:-(900000+Math.floor(t*1000)),shooter:s,shooterId:s.id,team:s.team,kind:'rock',damage,momentum:45,
   x:s.x+Math.cos(angle)*12,y:s.y+Math.sin(angle)*12,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,speed,range:465,traveled:0,loft:6,arcDistance:Math.min(465,dist)});
  campaignStonesRemaining--;s.rangedCooldown=.72;s.stamina=Math.max(0,s.stamina-4);refreshHeroControls();
 }
@@ -1171,6 +1179,34 @@ function campaignFormation(team,kits){
 }
 function campaignStat(value,fallback,min,max){
  return Number.isFinite(value)?clamp(value,min,max):fallback;
+}
+function installBattleProfile(unit,profile){
+ if(!profile||typeof profile!=='object')return false;
+ const effects=window.UACharacterStats?.effects?.(profile);
+ if(!effects)return false;
+ unit.characterEffects=effects;
+ unit.characterTemperament=profile.temperament;
+ return true;
+}
+function characterEffect(unit,key){
+ return campaignStat(unit?.characterEffects?.[key],0,-1,1);
+}
+function combatSkill(unit,key){
+ const base=unit.skill||45,adjustment=characterEffect(unit,key);
+ return adjustment?clamp(base+adjustment*(key==='archery'?23:18),8,98):base;
+}
+function recordHeroImpact(unit,attack){
+ if(practiceMode||!unit.isPlayerHero)return;
+ const projectiles=['bow','crossbow','horsebow'];
+ const skill=attack.projectile?(projectiles.includes(attack.projectile)?'archery':null):
+  attack.horseImpact?null:'melee';
+ if(skill)heroPractice[skill]=Math.min(12,(heroPractice[skill]||0)+1);
+}
+function recordHeroRiding(unit,distance){
+ if(practiceMode||!unit.isPlayerHero||!isCavalry(unit)||distance<=0||heroPractice.riding===12)return;
+ heroMountedDistance+=distance;
+ const practice=Math.min(12,Math.floor(heroMountedDistance/160));
+ if(practice)heroPractice.riding=practice;
 }
 function applyCampaignWeaponStats(unit,stats){
  const base=weaponProfiles[unit.weapon];
@@ -1252,6 +1288,7 @@ function campaignDeploy(s,slot,team,kit){
  s.disc=campaignStat(stats?.discipline,s.disc,15,98);
  s.speed=campaignStat(stats?.speed,s.speed,32,78);
  s.stamina=s.maxStamina=campaignStat(stats?.stamina,100,70,120);
+ if(installBattleProfile(s,slot.profile))s.disc=clamp(s.disc+characterEffect(s,'tactics')*6,15,98);
  applyCampaignWeaponStats(s,stats);
  applyCampaignRangedStats(s,rangedStats);
  if(team==='foe'&&!practiceMode)s.battleLootKit=carriedBattleGear(s);
@@ -1290,7 +1327,12 @@ function deployCampaignArmy(team,roster){
  separateDeploymentPositions(positions,kits);
  return roster.map((slot,index)=>{
   const unit=create(team,index,positions[index]);
-  campaignDeploy(unit,slot,team,kits[index]);
+  const role=kits[index].unitRole;
+  const seed=team+'-'+(campaignSession.banditSeed??campaignSession.partyId??campaignSession.mapSeed)+'-'+slot.groupIndex+'-'+slot.slot;
+  const profile=slot.profile||(campaignSession.heroProfile&&window.UACharacterStats.createProfile({
+   seed,role,level:1+slot.tier*2
+  }));
+  campaignDeploy(unit,{...slot,profile},team,kits[index]);
   return unit;
  });
 }
@@ -1336,7 +1378,7 @@ function campaignRecord(outcome){
    heroAmmoSpent:Math.max(0,(hero?.loadedArrows||0)-(hero?.ammo||0)),
    stonesSpent:Math.max(0,(campaignSession.inventory?.stones||0)-campaignStonesRemaining),
   enemyInitial:campaignSession.enemyCount,originalTroops:entries.length,
-  enemyLoot:recoveredEnemyGear(winner)};
+  enemyLoot:recoveredEnemyGear(winner),heroPractice};
  try{
   let previous=null;
   try{previous=JSON.parse(localStorage.getItem(battleResultKey)||'null')}catch(e){}
@@ -1349,7 +1391,7 @@ function campaignReturn(){
  if(deployment.active){cancelDeployment();return}
  if(practiceMode){window.location.href='battle-practice.html?'+battleParams.toString();return}
  campaignRecord(battleOutcome);
- if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.28';
+ if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.29';
 }
 let realisticBattle=false,battleOutcome=null;
  let battleCollapseSince={friend:null,foe:null};
@@ -1576,7 +1618,7 @@ const shieldProfiles={
   const familiarity=weaponFamiliarity(s);
   // Weapon mastery should make handling smoother, not add fake damage/HP.
   const fluency=clamp((familiarity-80)/17,0,1);
-  return clamp(1.16-(s.skill||45)*.0022-familiarity*.00125-fluency*.035,.80,1.18);
+  return clamp(1.16-combatSkill(s,'melee')*.0022-familiarity*.00125-fluency*.035,.80,1.18);
  }
  function setFighterTraining(s,team,index,rank,focus,rangedFocus){
   const config=equipmentConfig[team]||{};
@@ -1894,7 +1936,7 @@ document.querySelector('#terrainPreset').addEventListener('change',e=>{
 function populate(){
  setTerrain(terrainPreset);
  campaignMarches.clear();campaignFormations.clear();formationDestination=null;
-  t=0;battleOutcome=null;battleCollapseSince={friend:null,foe:null};refreshBattleRulesUI();
+  t=0;battleOutcome=null;battleCollapseSince={friend:null,foe:null};heroPractice={};heroMountedDistance=0;refreshBattleRulesUI();
   nextId=0;nextSwingId=1;nextEngagementPlan=0;formationType='block';enemyFormationType='block';enemyCommand='auto';enemyMovePending=false;setFormationMenu(false);
   const a=home('friend'),b=home('foe');
   if(campaignMode){
@@ -1911,16 +1953,25 @@ function populate(){
   commanders.friend=createCommander('friend');commanders.foe=createCommander('foe');
   if(campaignMode){
     const eq=campaignSession.equipment||{},stats=campaignSession.stats||{};
+   const hero=commanders.friend,opponent=commanders.foe;
+   const profiled=installBattleProfile(hero,campaignSession.heroProfile);
+   if(installBattleProfile(opponent,campaignSession.enemyCommanderProfile)){
+    opponent.maxHp=opponent.hp=5+characterEffect(opponent,'strength')*1.35;
+    opponent.speed=49*(1+characterEffect(opponent,'agility')*.14);
+    opponent.disc=clamp(92+characterEffect(opponent,'tactics')*12,40,98);
+    opponent.leadership=clamp(76+characterEffect(opponent,'leadership')*20,40,96);
+   }
    const design=campaignSession.heroWeapon;
    const craftedMelee=['sword','spear','axe'].includes(design?.baseWeapon)&&
     Number.isFinite(design.stats?.weaponReach)&&Number.isFinite(design.stats?.weaponWeight);
    const craftedBow=design?.baseWeapon==='bow';
    const equippedWeapon=craftedMelee||craftedBow?design.baseWeapon:eq.weapon;
    const strength=clamp(Number(stats.strength)||5,1,40);
-   commanders.friend.maxHp=6+(strength-5)*.18;
+   commanders.friend.maxHp=6+(profiled?characterEffect(hero,'strength')*2.35:(strength-5)*.18);
    const health=campaignSession.heroHealth??100;
    commanders.friend.hp=commanders.friend.maxHp*clamp(health/100,.01,1);
-    commanders.friend.speed=(56+(stats.agility||5)*4)*(campaignSession.perks?.includes('outrider')?1.12:1);
+   const movement=profiled?76*(1+characterEffect(hero,'agility')*.18):56+(stats.agility||5)*4;
+   commanders.friend.speed=movement*(campaignSession.perks?.includes('outrider')?1.12:1);
    commanders.friend.isPlayerHero=true;
    commanders.friend.campaignStance='Screened';
     commanders.friend.weapon=({sword:'sword',axe:'axe',spear:'spear',bow:'sword'})[equippedWeapon]||'sword';
@@ -1928,9 +1979,10 @@ function populate(){
     commanders.friend.unitRole=commanders.friend.ranged?'archer':'infantry';
     commanders.friend.armor=({paddedArmor:'padded',leatherArmor:'leather',mailArmor:'mail',plateArmor:'plate'})[eq.armor]||'padded';
     commanders.friend.shield=({buckler:'buckler',roundShield:'round',kiteShield:'kite'})[eq.shield]||null;
-    commanders.friend.skill=clamp(38+(stats.strength||5)*4+(campaignSession.level||1)+(campaignSession.perks?.includes('armsmaster')?10:0),35,94);
-    commanders.friend.disc=clamp(38+(stats.tactics||5)*4,40,94);
-    commanders.friend.leadership=clamp(35+(stats.leadership||5)*6,40,96);
+   const strengthTraining=profiled?20:(stats.strength||5)*4;
+   commanders.friend.skill=clamp(38+strengthTraining+(campaignSession.level||1)+(campaignSession.perks?.includes('armsmaster')?10:0),35,94);
+   commanders.friend.disc=clamp(profiled?58+characterEffect(hero,'tactics')*16:38+(stats.tactics||5)*4,40,94);
+   commanders.friend.leadership=clamp(profiled?65+characterEffect(hero,'leadership')*24:35+(stats.leadership||5)*6,40,96);
     if(craftedMelee)applyCampaignWeaponStats(commanders.friend,design.stats);
     if(craftedBow)applyCampaignRangedStats(commanders.friend,design.stats);
     initializeRangedEquipment(commanders.friend);
@@ -1945,7 +1997,7 @@ function populate(){
       const control=document.getElementById(id);if(control)control.disabled=true;
      });
    document.querySelector('#campaignBattleTitle').textContent='⚔ '+campaignSession.playerName+
-    ' vs '+(campaignSession.kind==='bandit'?(campaignSession.banditName||'Outlaws'):campaignSession.kind==='patrol'?'Patrol':'Caravan');
+    ' vs '+(campaignSession.enemyCommanderName||(campaignSession.kind==='bandit'?(campaignSession.banditName||'Outlaws'):campaignSession.kind==='patrol'?'Patrol':'Caravan'));
    const title=document.querySelector('#campaignBattleTitle');
    title.title=title.textContent;
    document.querySelector('#campaignBattleHeroHealth').textContent='Hero '+Math.round(health)+'%';
@@ -2248,7 +2300,9 @@ function decideCommander(team,dt){
  const brain=commanderBrains[team],leader=commanders[team];
  brain.elapsed+=dt;
  if(brain.elapsed<brain.next)return;
- brain.next=brain.elapsed+1.65+(100-(leader?.leadership||60))*.006;
+ const tacticalAbility=characterEffect(leader,'tactics');
+ const interval=1.65+(100-(leader?.leadership||60))*.006;
+ brain.next=brain.elapsed+interval*(1-tacticalAbility*.16);
  brain.decisions++;
  if(!leader||leader.dead||leader.routed||leader.broken){
   brain.phase='leaderless';brain.news='Commander lost · troops fight independently';
@@ -2267,22 +2321,25 @@ function decideCommander(team,dt){
  const linePressure=tactical?.pressure||0;
  const bowsThreatened=threatenedArchers.length>=Math.max(1,Math.ceil(archers.length*.28));
  const commanderTactics=window.UABattleTactics,npc=team==='foe';
+ const boldness=npc?(leader.characterTemperament==='bold'?1:leader.characterTemperament==='cautious'?-1:0):0;
  const mounted=troops.filter(isCavalry).length;
  const flankOpening=npc&&mounted>=3?commanderTactics.findExposedWing(ownCenter,enemyCenter,enemies):null;
  const enemyUnsteady=enemies.filter(unit=>unit.stress>65).length/Math.max(1,enemies.length)>.27;
- const useReserve=tactical&&!tactical.reserveReleased&&(linePressure>.38||bowsThreatened||ratio<.72);
+ const reservePressure=.38-tacticalAbility*.075;
+ const useReserve=tactical&&!tactical.reserveReleased&&(linePressure>reservePressure||bowsThreatened||ratio<.72);
  if(useReserve){tactical.reserveReleased=true;brain.reserveCalls++}
 
  let phase='advance';
  if((ratio<.54&&panic>.32)||panic>.60)phase='withdraw';
  else if(bowsThreatened&&tactical?.groups.infantry.count>=2)phase='protect';
- else if(useReserve&&linePressure>.38)phase='reinforce';
+ else if(useReserve&&linePressure>reservePressure)phase='reinforce';
  else if(brain.intent==='hold')phase='hold';
  else if(brain.intent==='skirmish')phase='skirmish';
  else if(brain.intent==='ordered')phase='orderedAdvance';
  else if(brain.intent==='aggressive'||!npc&&brain.personality==='aggressive'&&distance<360)phase='press';
  else if(flankOpening)phase='flank';
- else if(npc&&distance<380&&panic<.28&&(ratio>1.18||ratio>.85&&enemyUnsteady))phase='press';
+ else if(npc&&distance<380+boldness*35&&panic<.28+boldness*.03&&
+  (ratio>1.18-boldness*.06||ratio>.85&&enemyUnsteady))phase='press';
  else if(mounted>=3&&distance<(npc?620:430))phase='flank';
  // Keep a battlefield plan long enough to execute it. Withdrawals and
  // threatened archers can interrupt once there is a reason to act.
@@ -2734,7 +2791,7 @@ function cancelDeployment(){
   updateDeploymentNotice('Could not return to the encounter. Check browser storage and try again.');
   return false;
  }
- window.location.href='index.html?battleReturn=1&v=4.28';
+ window.location.href='index.html?battleReturn=1&v=4.29';
  return true;
 }
 function assignNearbyFormationSlots(slots,center,shape){
@@ -2972,7 +3029,7 @@ function avoidCombatCrowd(s,goal,target){
  // Smoothly rotate on the shortest arc, even when crossing the -PI/PI boundary.
  function turnToward(s,angle,dt){
   const delta=Math.atan2(Math.sin(angle-s.faceAngle),Math.cos(angle-s.faceAngle));
-  const skillTurn=maxTurnRate*(.80+(s.skill||45)*.003);
+  const skillTurn=maxTurnRate*(.80+(s.skill||45)*.003)*(1+characterEffect(s,'agility')*.12);
   s.faceAngle+=clamp(delta,-skillTurn*dt,skillTurn*dt);
  }
  function updateFacing(s,target,dist,dt,formationAngle){
@@ -3569,7 +3626,7 @@ function chooseCombatMove(s,target){
   const expected=mitigatedDamage(raw,threatArmor,m.damageType);
   const choiceIndex=(s.id+s.attackCount)%available.length;
   // Rotation makes the full moveset visible while armor rewards weak spots.
-  const judgment=clamp((s.skill||45)/100*.85+weaponFamiliarity(s)/100*.15,0,1);
+  const judgment=clamp(combatSkill(s,'melee')/100*.85+weaponFamiliarity(s)/100*.15,0,1);
   // Recruits choose for variety; veterans understand armor and their reach.
   let score=expected*(.25+judgment*.75)-cost*.017+
     (j===choiceIndex?1.33*(1-judgment*.58):0);
@@ -3595,14 +3652,15 @@ function beginAttack(s,target){
  s.attackCount++;
  s.lastMove=name;
  s.guardActive=false;s.guardHold=0;
- const familiarity=weaponFamiliarity(s),mastery=s.skill||45;
+ const familiarity=weaponFamiliarity(s),mastery=combatSkill(s,'melee');
  const counter=s.counterWindow>0;
  // Master-level familiarity smooths wind-up and recovery by ~4%.
  const fluency=clamp((familiarity-80)/17,0,1);
+ const handling=1-characterEffect(s,'strength')*.09*clamp((weapon.weight-1)*.52,0,1);
  const rate=weapon.speed*(1.10-mastery*.0015-familiarity*.0008)*
-   (1-fluency*.04)*(s.stamina<24?1.16:1)*(counter?.82:1)*
+   (1-fluency*.04)*(s.stamina<24?1.16:1)*(counter?.82:1)*handling*
    (isCavalry(s)&&s.gallop<.24?1.24:1)/(weapon.handlingScale??s.weaponSpeed??1);
- const wind=move.wind*rate,active=move.active*rate,recover=move.recover*rate;
+ const wind=move.wind*rate,active=move.active*rate,recover=move.recover*rate*(1-characterEffect(s,'agility')*.12);
  // Precision is geometrical: poorer fighters visibly swing off-target.
  const imprecision=(100-mastery)*.0031+(100-familiarity)*.0015;
  const aimError=(rnd(s.id*139+nextSwingId*43+17)-.5)*2*imprecision;
@@ -3613,7 +3671,8 @@ function beginAttack(s,target){
   // Momentum gets spent on armor and shields, NOT on dealing damage.
   // Thus several naked targets can each take the complete base damage.
   momentum:weapon.momentum*move.momentum*(move.style==='heavy'?1.12:1),
-  baseDamage:style.damage*weapon.power*move.mult*(weapon.damageScale??s.weaponDamage??1),
+  baseDamage:style.damage*weapon.power*move.mult*(weapon.damageScale??s.weaponDamage??1)*
+   (1+characterEffect(s,'strength')*.13),
   reach:weapon.reach*(move.short?.62:1)
  };
  s.cooldown=wind+active+recover+.08;
@@ -3675,7 +3734,7 @@ function shieldImpact(attacker,defender,a){
  function attemptWeaponParry(attacker,defender,a){
   if(defender.parryAttackId!==a.id||defender.parryWindow<=0)return null;
   defender.parryAttackId=null;defender.parryWindow=0;
-  const familiarity=weaponFamiliarity(defender),skill=defender.skill||45;
+  const familiarity=weaponFamiliarity(defender),skill=combatSkill(defender,'melee');
  const cost=(7+meleeWeaponProfile(attacker).weight*2.1)*trainingEfficiency(defender);
  const resistance=meleeWeaponProfile(defender).momentum*
     (.53+skill*.0047+familiarity*.0038);
@@ -3717,6 +3776,7 @@ function applyWeaponImpact(attacker,target,a){
   if(hitHorse){
    const struck=applyHorseDamage(target,a.baseDamage,a.move.damageType);
    if(struck){
+    recordHeroImpact(attacker,a);
     a.hits++;a.momentum=0;a.stopped=true;
     slashes.push({kind:'impact',block:null,damageType:a.move.damageType,
      x:target.x,y:target.y+7,a:0,life:.30,duration:.30,
@@ -3749,6 +3809,7 @@ function applyWeaponImpact(attacker,target,a){
  // Physical hits and blocks happen regardless of friendly health immunity.
  if(target.team==='foe'||target.isCommander||realismActive()){
   target.hp=Math.max(0,target.hp-actual);
+  if(actual>0)recordHeroImpact(attacker,a);
   const style=attackStyles[a.move.style];
   target.stress=clamp(target.stress+style.stress*(.15+.85*actual/Math.max(.01,a.baseDamage)),0,100);
  }
@@ -3875,7 +3936,7 @@ function updateShieldGuard(s,dt){
   if(Math.hypot(other.x-s.x,other.y-s.y)>weapon.reach+17)continue;
   const angle=Math.atan2(other.y-s.y,other.x-s.x);
   const diff=Math.abs(Math.atan2(Math.sin(angle-s.faceAngle),Math.cos(angle-s.faceAngle)));
-  const skill=s.skill||45,fam=weaponFamiliarity(s);
+  const skill=combatSkill(s,'melee'),fam=weaponFamiliarity(s);
   const reaction=.052+(100-skill)*.0024+(100-fam)*.0006+
     (shield?.weight||0)*.009;
   if(threat.phase==='windup'&&threat.elapsed>=reaction&&
@@ -3912,12 +3973,12 @@ function updateShieldGuard(s,dt){
    if(dist>Math.min(250,p.speed*.40)||dist<12)continue;
    if(dx*p.vx+dy*p.vy<=0)continue;
    const until=dist/p.speed;
-   const reaction=.06+(100-(s.skill||45))*.0024;
+   const reaction=.06+(100-combatSkill(s,'melee'))*.0024;
    if(until<reaction||until>.38)continue;
    const angle=Math.atan2(p.y-s.y,p.x-s.x);
    const diff=Math.abs(Math.atan2(Math.sin(angle-s.faceAngle),Math.cos(angle-s.faceAngle)));
    if(diff>shield.activeArc)continue;
-   const chance=clamp(.20+(s.skill||45)*.0055+weaponFamiliarity(s)*.0012,.20,.90);
+   const chance=clamp(.20+combatSkill(s,'melee')*.0055+weaponFamiliarity(s)*.0012,.20,.90);
    if(rnd(s.id*83+Math.abs(p.id)*37+5)<chance)
     s.guardHold=Math.max(s.guardHold,until+.10);
   }
@@ -3938,6 +3999,7 @@ function moveMount(s,x,y,dt,mult=1){
  mult*=ground;
  const dx=x-s.x,dy=y-s.y,distance=Math.hypot(dx,dy);
  const barding=horseArmorProfiles[s.horseArmor]||horseArmorProfiles.none;
+ const riding=characterEffect(s,'riding');
  const agility=clamp(1-barding.weight*.083, .69,1);
  const health=clamp(s.mountHp/Math.max(.1,s.mountMaxHp),.35,1);
  const speed=Math.max(0,s.mountSpeed||0);
@@ -3947,19 +4009,19 @@ function moveMount(s,x,y,dt,mult=1){
  // make wide galloping turns, but do not prevent a slow pivot.
  const ratio=clamp(speed/Math.max(60,s.speed*2.15),0,1);
  const turnRate=(horseMotion.turnLow-(horseMotion.turnLow-horseMotion.turnFast)*ratio)*agility*
-   (.82+.18*health);
+   (.82+.18*health)*(1+riding*.16);
  const bearing=distance>.4?Math.atan2(dy,dx):heading;
  const angleError=Math.atan2(Math.sin(bearing-heading),Math.cos(bearing-heading));
  const yaw=clamp(angleError,-turnRate*dt,turnRate*dt);
  s.mountHeading=heading+yaw;
  s.mountTurn=yaw/Math.max(dt,.001);
- const braking=horseMotion.brake*(.83+.17*agility);
+ const braking=horseMotion.brake*(.83+.17*agility)*(1+riding*.10);
  const turningFactor=clamp(1-Math.abs(angleError)/Math.PI*.90,.21,1);
  // Slow down BEFORE the target rather than instantly stopping or reversing.
  const stoppingSpeed=Math.sqrt(2*braking*Math.max(0,distance-6));
  const wantedSpeed=(distance<.8||mult<=0||s.stagger>0)?0:
   Math.min(maxSpeed*turningFactor,stoppingSpeed);
- const acceleration=horseMotion.accel*(.85+.15*agility)*(.78+.22*health);
+ const acceleration=horseMotion.accel*(.85+.15*agility)*(.78+.22*health)*(1+riding*.14);
  const change=wantedSpeed>speed?acceleration:braking;
  // Changing orders or desired speed cannot instantly erase inertia.
  s.mountSpeed=Math.max(0,speed+clamp(wantedSpeed-speed,-change*dt,change*dt));
@@ -4177,7 +4239,7 @@ function separateSoldiers(){
 function hasRangedAmmo(s){return !!activeRangedProfile(s)&&(infiniteAmmo||s.ammo>0);}
 function meleeThreatRange(s){return Math.max(57,meleeWeaponProfile(s).reach+13);}
 function rangedTimeFactor(s){
- const skill=s.skill||45,familiarity=rangedFamiliarity(s);
+ const skill=combatSkill(s,'archery'),familiarity=rangedFamiliarity(s);
  return clamp(1.23-skill*.0022-familiarity*.0014,.76,1.19);
 }
 // Height above the ground along a lofted flight path. Shots rise over
@@ -4196,7 +4258,7 @@ function launchProjectile(s,target,manual=false){
  const profile=activeRangedProfile(s);
  if(!profile||!hasRangedAmmo(s)||s.dead||s.broken||!target||target.dead)return false;
  if(s.stamina<profile.stamina){s.rangedCooldown=.30;return false;}
- const skill=s.skill||45,familiarity=rangedFamiliarity(s);
+ const skill=combatSkill(s,'archery'),familiarity=rangedFamiliarity(s);
  const dist=Math.max(1,Math.hypot(target.x-s.x,target.y-s.y));
  if(profile.forged&&dist>profile.range)return false;
  // Predict where the target will be when the shot arrives. Earlier aiming
@@ -4527,7 +4589,10 @@ function step(dt){
   advanceReaction(s,dt);
   // Stamina restores while not recovering from a swing; movement uses some.
   s.recoveryDelay=Math.max(0,s.recoveryDelay-dt);
-  if(s.recoveryDelay===0)s.stamina=clamp(s.stamina+dt*(6.7+(s.skill||45)*.012),0,s.maxStamina);
+  if(s.recoveryDelay===0){
+   const recovery=(6.7+(s.skill||45)*.012)*(1+characterEffect(s,'endurance')*.24);
+   s.stamina=clamp(s.stamina+dt*recovery,0,s.maxStamina);
+  }
   if(s.broken){handleBrokenSoldier(s,dt);continue;}
   if(campaignMode&&s.isPlayerHero){
    if(s.ranged==='bow'&&s.ammo<=0)s.unitRole='infantry';
@@ -4681,8 +4746,9 @@ function step(dt){
    const dx=s.x-oldX,dy=s.y-oldY,distance=Math.hypot(dx,dy);
    if(distance>.05){s.orderMoveX=dx/distance;s.orderMoveY=dy/distance}
   }
-  s.stamina=clamp(s.stamina-Math.hypot(s.x-oldX,s.y-oldY)*
-   (.042+equipment*.004)*terrainFatigue(s),0,s.maxStamina);
+  const traveled=Math.hypot(s.x-oldX,s.y-oldY);
+  recordHeroRiding(s,traveled);
+  s.stamina=clamp(s.stamina-traveled*(.042+equipment*.004)*terrainFatigue(s),0,s.maxStamina);
   // Bad footing also makes holding a shield wall or recovering from an
   // attack harder; these costs apply even at low travel speeds.
   const ground=terrainAt(s.x,s.y);
@@ -4693,15 +4759,17 @@ function step(dt){
   // Stopped or dismounted riders cannot perform horse-impact charges.
   if(isCavalry(s)){
    const speed=Math.hypot(s.vx,s.vy);
+   const riding=characterEffect(s,'riding');
+   const horseRecovery=speed>52?-7.4*(1-riding*.20):(speed<18?13:2.5)*(1+riding*.16);
    s.horseStamina=clamp(s.horseStamina+
-    dt*(speed>52?-7.4:speed<18?13:2.5)-
+    dt*horseRecovery-
     dt*(terrainFatigue(s)-1)*2.0,0,100);
    // Charge momentum reflects *actual forward speed* and horse fatigue.
    const ground=terrainAt(s.x,s.y);
    const groundCharge=clamp(1-ground.mud*.84-ground.water*.94-ground.forest*.69-ground.slope*.42,.05,1);
    const strideFactor=clamp((speed-34)/68,0,1)*groundCharge;
    s.gallop=clamp(s.gallop+clamp(
-    (s.horseStamina>13?strideFactor:0)-s.gallop,-dt*1.9,dt*1.25),0,1);
+    (s.horseStamina>13?strideFactor:0)-s.gallop,-dt*1.9,dt*1.25*(1+riding*.13)),0,1);
    s.chargeCooldown=Math.max(0,(s.chargeCooldown||0)-dt);
    // A horse collides with a prepared spear point before it gets inside
    // its normal 66-unit trampling radius. A moving flank bypasses this.

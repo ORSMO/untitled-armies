@@ -2,6 +2,12 @@
 
 [Party, troop trees, deployment and equipment](ROADMAP.md)
 
+## V4.29 — Character stats and training
+
+Character shows five attributes with upgrade previews and eight skills that improve through action. Inspect profiles from the company roster, town and faction panels, and world encounters.
+
+The hero and both battle lines use the same profile rules. Individual soldiers keep their service history through wounds and promotions. Noble profiles shape travel and household finances. The Valdorian pilot household trains through its duties, and the pilot bandit chief learns from returned plunder and adjusts where raiders look for targets. Medicine, Scouting, Stewardship, Persuasion, and Smithing affect campaign actions and their displayed quotes.
+
 ## V4.28 — Player support and NPC battlefield tactics
 
 NPC commanders look for exposed archers. When mounted troops have a suitable opening, they favor that wing while infantry occupies the center. Ground still affects the choice. NPC commanders also consider enemy morale and relative numbers before pressing the attack.

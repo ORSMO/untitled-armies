@@ -63,6 +63,68 @@ function init(){
  showAppearance();
 }
 
-window.UACharacterUI={init,readAppearance,showAppearance,portraitMarkup};
+const fallbackAttributes={strength:'Strength',agility:'Agility',endurance:'Endurance',tactics:'Tactics',leadership:'Leadership'};
+const fallbackSkills={melee:'Melee',archery:'Archery',riding:'Riding',scouting:'Scouting',medicine:'Medicine',stewardship:'Stewardship',persuasion:'Persuasion',smithing:'Smithing'};
+const safeNumber=(value,fallback=0)=>Number.isFinite(Number(value))?Math.floor(Number(value)):fallback;
+const statApi=()=>window.UACharacterStats||{};
+const labelFor=(key,labels)=>labels[key]||key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,letter=>letter.toUpperCase());
+const bounded=(value,min,max)=>Math.max(min,Math.min(max,value));
+const skillImpact={
+ melee:'Weapon control',archery:'Aim and draw time',riding:'Mounted handling',scouting:'Sight range',
+ medicine:'Treatment and recovery',stewardship:'Supplies and income',persuasion:'Trade and recruiting terms',
+ smithing:'Crafting fees'
+};
+
+function renderStats(profile,{points=0,readOnly=false}={}){
+ const api=statApi(),attributes=api.ATTRIBUTES||fallbackAttributes,skills=api.SKILLS||fallbackSkills;
+ const maxAttribute=Math.max(1,safeNumber(api.MAX_ATTRIBUTE,40)),maxSkill=Math.max(1,safeNumber(api.MAX_SKILL,100));
+ const attributeValues=profile?.attributes||{},skillValues=profile?.skills||{},skillXp=profile?.skillXp||{};
+ const availablePoints=Math.max(0,safeNumber(points,0));
+ const attributeCards=Object.entries(attributes).map(([key,label])=>{
+  const value=Math.max(0,safeNumber(attributeValues[key],5));
+  const preview=typeof api.preview==='function'?api.preview(profile,key):'';
+  const disabled=readOnly||availablePoints<1||value>=maxAttribute;
+  return '<article class="character-stat-card character-attribute-card"><div class="character-stat-heading"><span>'+escapeHTML(label)+'</span><strong>'+value+'</strong></div>'+
+   (preview?'<small class="character-stat-preview">'+escapeHTML(preview)+'</small>':'')+
+   (readOnly?'':'<button type="button" class="btn small character-stat-upgrade" data-stat="'+escapeHTML(key)+'" aria-label="Spend one attribute point on '+escapeHTML(label)+'" '+(disabled?'disabled':'')+'>＋</button>')+'</article>';
+ }).join('');
+ const skillCards=Object.entries(skills).map(([key,label])=>{
+  const value=bounded(safeNumber(skillValues[key],0),0,maxSkill);
+  const goal=Math.max(1,safeNumber(typeof api.threshold==='function'?api.threshold(value):14+Math.floor(value*.85),14));
+  const progress=value>=maxSkill?goal:bounded(safeNumber(skillXp[key],0),0,goal);
+  const percent=value>=maxSkill?100:Math.round(progress/goal*100);
+  return '<div class="character-skill-card"><div class="character-skill-heading"><span>'+escapeHTML(label)+'</span><strong>'+value+'</strong></div>'+
+   '<progress max="100" value="'+percent+'" aria-label="'+escapeHTML(label)+' practice progress"></progress><small>'+
+   (value>=maxSkill?'Mastered':escapeHTML(progress+' / '+goal+' practice'))+'</small>'+
+   '<small>'+escapeHTML(skillImpact[key]||'')+'</small></div>';
+ }).join('');
+ const temperament=profile?.temperament?'<span class="character-temperament">Temperament · '+escapeHTML(labelFor(String(profile.temperament),{}))+'</span>':'';
+ return '<section class="character-stats" aria-label="Character attributes and skills">'+
+  '<div class="character-stats-top"><span class="character-level">Level '+Math.max(1,safeNumber(profile?.level,1))+'</span>'+
+  (availablePoints>0&&!readOnly?'<span class="character-points">'+availablePoints+' attribute point'+(availablePoints===1?'':'s')+' available</span>':'')+'</div>'+
+  '<div class="character-attributes">'+attributeCards+'</div>'+
+  '<details class="character-skills"><summary>Skills <span>'+Object.keys(skills).length+'</span></summary><div class="character-skill-grid">'+skillCards+'</div></details>'+
+  (temperament?'<div class="character-effects">'+temperament+'</div>':'')+
+  '</section>';
+}
+
+function renderCharacterSummary(profile){
+ if(!profile||typeof profile!=='object')return '<section class="character-summary"><span class="character-summary-empty">Character details unavailable</span></section>';
+ const api=statApi(),attributes=api.ATTRIBUTES||fallbackAttributes,skills=api.SKILLS||fallbackSkills;
+ const values=typeof api.effects==='function'?api.effects(profile):{};
+ const labels={...attributes,...skills};
+ const strongest=Object.entries(values||{}).filter(([,value])=>Number.isFinite(Number(value))&&Number(value)>0.025)
+  .sort((a,b)=>Number(b[1])-Number(a[1])).slice(0,3)
+  .map(([key])=>'<span class="character-summary-trait">'+escapeHTML(labelFor(key,labels))+' '+
+   safeNumber(profile.attributes?.[key]??profile.skills?.[key])+'</span>').join('');
+ const temperament=profile.temperament?'<span class="character-summary-temperament">'+escapeHTML(labelFor(String(profile.temperament),{}))+'</span>':'';
+ const portrait=profile.appearance?portraitMarkup(profile.appearance,'Portrait of '+String(profile.name||'character')):'';
+ return '<section class="character-summary"><div class="character-summary-main">'+portrait+'<div class="character-summary-copy">'+
+  (profile.name?'<strong>'+escapeHTML(profile.name)+'</strong>':'')+'<span>Level '+Math.max(1,safeNumber(profile.level,1))+'</span>'+
+  '<div class="character-summary-traits">'+strongest+temperament+'</div></div></div>'+
+  '<details class="character-summary-inspect"><summary>Inspect</summary>'+renderStats(profile,{readOnly:true})+'</details></section>';
+}
+
+window.UACharacterUI={init,readAppearance,showAppearance,portraitMarkup,renderStats,renderCharacterSummary};
 init();
 })();

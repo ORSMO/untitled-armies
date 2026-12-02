@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 
-const GENERATOR_VERSION=1;
+const GENERATOR_VERSION=2;
 const appearanceCatalog={
  skin:[
   {id:'fair',label:'Fair',color:'#f1d7c0'},
@@ -98,6 +98,21 @@ function savedAge(profiles,id,min,max,fallback){
  const profile=profiles instanceof Map?profiles.get(id):Array.isArray(profiles)?profiles.find(person=>person?.id===id):null;
  return Number.isInteger(profile?.age)&&profile.age>=min&&profile.age<=max?profile.age:fallback;
 }
+function savedProfile(profiles,id){
+ const saved=profiles instanceof Map?profiles.get(id):Array.isArray(profiles)?profiles.find(person=>person?.id===id):null;
+ return saved?.profile&&typeof saved.profile==='object'?saved.profile:null;
+}
+function profileRole(role){
+ return ({head:'head',partner:'partner',child:'child',parent:'relative',sibling:'marshal',
+  'sibling-partner':'steward',cousin:'relative'})[role]||'relative';
+}
+function characterProfile(seed,person,profiles){
+ const previous=savedProfile(profiles,person.id),stats=window.UACharacterStats;
+ if(typeof stats?.createProfile!=='function')return previous?{...previous}:null;
+ const profile=stats.createProfile({seed:String(seed)+'|'+person.id,role:profileRole(person.role),level:previous?.level,
+  attributes:previous?.attributes,skills:previous?.skills,temperament:previous?.temperament,skillXp:previous?.skillXp});
+ return profile&&typeof profile==='object'?profile:null;
+}
 function fullName(given,family){return family?given+' '+family:given}
 function create(config={}){
  const houses=Array.isArray(config.houses)?config.houses:[],factions=Array.isArray(config.factions)?config.factions:[];
@@ -184,6 +199,7 @@ function create(config={}){
    {id:cousinTwoId,name:fullName(cousinTwoGiven,family),age:youngCousinAge,...cousinTwoAppearance,role:'child',generation:1,relationToHead:'cousin',relationLabel:'Cousin',birthOrder:2,parentIds:[siblingId,siblingPartnerId],partnerId:null,...base}
   );
  }
+ for(const person of records)person.profile=characterProfile(seed,person,savedProfiles);
  return records;
 }
 
