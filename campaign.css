@@ -165,6 +165,35 @@
 @media(max-width:420px){.character-attributes{grid-template-columns:repeat(3,minmax(0,1fr))}.character-summary .character-attributes{grid-template-columns:repeat(3,minmax(0,1fr))}.character-skill-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(orientation:landscape) and (max-height:430px){.character-stats{gap:5px;margin:6px 0}.character-attributes{grid-template-columns:repeat(5,minmax(0,1fr))}.character-stat-card{padding:5px}.character-stat-preview{min-height:1.4em}.character-stat-upgrade{min-height:44px;margin-top:3px!important}.character-skill-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
+/* V4.30: clear skill gates and compact bow loadout comparisons. */
+.gear-requirement,.bow-comparison{min-width:0;padding:8px;border:1px solid #536a51;border-radius:8px;background:#14291f;color:#e5eddb}
+.gear-requirement>strong{display:block;color:#e6d39e;font-size:12px}
+.gear-requirement>small,.gear-requirement>p,.bow-comparison>small{display:block;margin:4px 0 0;color:#aebfae;font-size:10px;line-height:1.4;overflow-wrap:anywhere}
+.gear-requirement>p{color:#efc0a9}
+.gear-requirement.is-ready{border-color:#5b815b;background:#172e22}
+.gear-requirement.is-blocked{border-color:#8e6655;background:#30251f}
+.gear-requirement.is-unavailable,.bow-comparison.is-unavailable{color:#dbc5a0}
+.gear-requirement ul{display:grid;gap:4px;padding:0;margin:6px 0 0;list-style:none}
+.gear-requirement-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:5px 7px;border:1px solid #405744;border-radius:6px;background:#102219}
+.gear-requirement-row>span{display:grid;gap:1px;min-width:0;font-size:11px;font-weight:750}
+.gear-requirement-row small{color:#98ad99;font-size:9px;font-weight:500}
+.gear-requirement-row b{flex:none;color:#f1ddab;font-size:11px}
+.gear-requirement-row.is-met b{color:#a7d69e}
+.gear-requirement-row.is-missing b{color:#f0a98e}
+.bow-comparison{display:grid;gap:5px}
+.bow-comparison header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:5px;color:#b9c9b5;font-size:10px}
+.bow-comparison header>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bow-comparison header strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:#f0dfb8}
+.bow-comparison-rows{display:grid;gap:3px}
+.bow-comparison-row{display:grid;grid-template-columns:minmax(76px,.8fr) minmax(0,1.3fr) minmax(52px,.55fr);align-items:center;gap:5px;padding:4px 6px;border:1px solid #344d3a;border-radius:5px;background:#102219;font-size:9px}
+.bow-comparison-row>span:first-child{color:#b4c5b2}
+.bow-comparison-row>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;color:#e3e8d8}
+.bow-comparison-row>b{text-align:right;font-size:10px;color:#e3e8d8}
+.bow-comparison-row.is-better>b{color:#a9d8a1}
+.bow-comparison-row.is-worse>b{color:#efb198}
+@media(max-width:500px){.gear-requirement,.bow-comparison{padding:6px}.bow-comparison-row{grid-template-columns:minmax(68px,.8fr) minmax(0,1.15fr) minmax(43px,.5fr);gap:3px;padding:4px;font-size:8px}}
+@media(orientation:landscape) and (max-height:430px){.gear-requirement,.bow-comparison{padding:6px}.gear-requirement-row{padding:3px 6px}.bow-comparison{gap:3px}.bow-comparison-row{padding:3px 5px}}
+
 /* V4.7 phone-first landscape campaign layout. */
 #rotateNotice{display:none;position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;flex-direction:column;gap:13px;padding:24px;text-align:center;background:radial-gradient(ellipse at center,#21392c,#08130f 72%);color:#f3e7c8}
 .rotate-phone{position:relative;font-size:66px;line-height:1;color:#dfc58d;transform:rotate(90deg)}

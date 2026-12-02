@@ -36,6 +36,11 @@ function materialLabel(materials){
  ).join(' · ');
 }
 
+function equipmentNote(item){
+ const ui=window.UACharacterUI;
+ return (item.requirement?.requirements.length||item.bowComparison?ui.renderGearRequirement(item.requirement):'')+
+  (item.bowComparison?ui.renderBowComparison(item.bowComparison):'');
+}
 function create(callbacks){
  const forge=window.UABattleForge;
  const workshop=document.getElementById('townSmithy');
@@ -63,6 +68,7 @@ function create(callbacks){
   const baseline=forge.resolve(forge.defaultBuild(category))?.profile;
   preview.innerHTML='<h3>'+escapeHTML(weaponName(quote.weapon))+'</h3>'+stats(quote.weapon,baseline)+
    '<small class="smithy-meta smithy-baseline">Compared with a standard '+escapeHTML(categoryName(category).toLowerCase())+'</small>'+
+   equipmentNote(quote)+
    '<div class="smithy-costs" aria-label="Owned and required materials">'+tokens+'</div>'+
    '<div class="smithy-actions"><button class="btn primary" type="button" data-smithy-craft="materials" aria-label="Forge with materials and '+
     quote.gold+' denars"'+(quote.canMaterials?'':' disabled')+'>Forge · '+quote.gold+'</button>'+
@@ -98,7 +104,7 @@ function create(callbacks){
     actionButton('confirm','Confirm')+actionButton('cancel','Keep')+'</div></div>';
   }else{
    actions='<div class="smithy-actions">'+
-    (item.canEquip&&!item.equipped?actionButton('equip','Equip'):'')+
+    (!item.equipped&&(item.canEquip||item.requirement?.requirements?.length)?actionButton('equip','Equip',item.canEquip):'')+
     (canProcess&&item.sellPrice>0?actionButton('sell','Sell · '+item.sellPrice+' denars'):'')+
     (canProcess&&materialLabel(item.salvage)?actionButton('salvage','Salvage'):'')+'</div>';
    if(canProcess&&item.troopChoices?.length){
@@ -111,6 +117,7 @@ function create(callbacks){
   return '<article class="smithy-inventory-card" data-smithy-item="'+escapeHTML(item.id)+'">'+
    '<h4 tabindex="-1">'+escapeHTML(item.crafted?weaponName(item.weapon):item.name)+'</h4><small class="smithy-meta">'+escapeHTML(tag)+
    (item.equipped&&tag!=='Equipped'?' · Equipped':'')+'</small>'+stats(item.weapon)+
+   (item.equipped?'':equipmentNote(item))+
    (salvage?'<small class="smithy-meta">Salvage: '+escapeHTML(salvage)+'</small>':'')+actions+'</article>';
  }
  function refreshWorkshop(focusId){
@@ -195,7 +202,7 @@ function create(callbacks){
  character.addEventListener('click',event=>{
   const control=event.target.closest('[data-smithy-gear="equip"]');
   const id=control?.closest('[data-smithy-item]')?.dataset.smithyItem;
-  if(id&&callbacks.equip(id))callbacks.refreshCharacter();
+  if(id&&!control.disabled&&callbacks.equip(id))callbacks.refreshCharacter();
  });
  return {showTown,showCharacter};
 }
