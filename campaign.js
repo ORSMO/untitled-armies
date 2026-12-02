@@ -6,6 +6,9 @@ const $=id=>document.getElementById(id),F=W.factions,S=W.settlements,ARMORY=wind
 const PRISONERS=window.UAPrisoners,WORKSHOPS=window.UACampaignWorkshops,NOBLE_HOUSES=window.UANobleHouses;
 const CORRIDORS=window.UACorridors,PLACE_ROLES=window.UACampaignPlaceRoles;
 const CAMPS=window.UABanditCamps,OUTLAWS=window.UACampaignBanditProfiles,STATS=window.UACharacterStats;
+const SPECIALISTS=window.UACharacterSpecialists,SPECIALIZATIONS=window.UACharacterPerks;
+const EQUIPMENT_RULES=window.UAEquipmentRequirements;
+const DUTY_SKILLS=Object.values(SPECIALISTS.ROLES).map(role=>role.skill);
 const placeRoles=PLACE_ROLES.create({settlements:S,factions:F,tileAt:W.tileAt});
 const KEY='ua-campaign-v1',VERSION=1,MAXPARTY=75,MAX_DEPLOYED=50,MAX_ACTIVE_WORLD_WARS=2;
 const clamp=W.clamp,dist=(a,b,x,y)=>Math.hypot(a-x,b-y),esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -263,12 +266,14 @@ function addHealthyTroops(faction,tier,unitId,quantity,transfers=[]){
  let group=roster.find(g=>g.faction===faction&&g.tier===tier&&g.unitId===unitId);
  if(!group){group={faction,tier,unitId,count:0,wounded:0,training:[],members:[]};roster.push(group)}
  const healthy=group.count-group.wounded;
- const recruits=Array.from({length:quantity},(_,i)=>transfers[i]||{id:p.nextTrooperId++,service:0});
+ const recruits=Array.from({length:quantity},(_,i)=>transfers[i]||{id:p.nextTrooperId++,service:0,dutyPractice:{}});
  group.training.splice(healthy,0,...Array(quantity).fill(0));
  group.members.splice(healthy,0,...recruits);
  group.count+=quantity;
  return group;
 }
+function signedAmount(n){return n>0?'+'+n:String(n)}
+function specialistName(specialist){return specialist.id==='hero'?state.player.name:specialist.name}
 function troopCharacter(group,slot,loadout){
  const member=group.members[slot],role=loadout?.role||'infantry';
  const level=1+group.tier*2+Math.floor(member.service/6);
@@ -276,7 +281,48 @@ function troopCharacter(group,slot,loadout){
  const skill=role==='archer'||role==='horseArcher'?'archery':'melee';
  profile.skills[skill]=Math.min(STATS.MAX_SKILL,profile.skills[skill]+group.tier*5+Math.floor(member.service/2));
  if(role==='cavalry'||role==='horseArcher')profile.skills.riding+=group.tier*3;
+ const affinity=STATS.hash(state.familySeed+'-duty-'+member.id);
+ const specialty=DUTY_SKILLS[affinity%DUTY_SKILLS.length];
+ profile.skills[specialty]+=12+(affinity%7);
+ for(const key of DUTY_SKILLS){
+  for(let xp=member.dutyPractice?.[key]||0;xp>0;xp-=48)STATS.train(profile,key,Math.min(xp,48));
+ }
  return profile;
+}
+function companySpecialist(group,slot){
+ const member=group.members[slot],kit=kingdomLoadout(group.faction,group.tier,group.unitId);
+ return {id:member.id,name:'Soldier '+member.id,member,wounded:slot>=group.count-group.wounded,
+  profile:troopCharacter(group,slot,kit)};
+}
+function availableSpecialists(){
+ return state.player.roster.flatMap(group=>group.members.map((_,slot)=>companySpecialist(group,slot)));
+}
+function specialistFor(role){
+ const p=state.player,id=p.specialistAssignments[role];
+ const group=typeof id==='number'&&p.roster.find(group=>group.members.some(member=>member.id===id));
+ const member=group?companySpecialist(group,group.members.findIndex(member=>member.id===id)):null;
+ return SPECIALISTS.resolve(role,p.specialistAssignments,p.profile,member?[member]:[]);
+}
+function practiceDuty(role,amount,specialist=specialistFor(role)){
+ const p=state.player,skill=SPECIALISTS.ROLES[role].skill;
+ if(specialist.id==='hero')return practiceHero(skill,amount,true);
+ if(p.specialistPracticeDay[skill]===state.day)return 0;
+ const member=p.roster.flatMap(group=>group.members).find(member=>member.id===specialist.id);
+ if(!member)return 0;
+ p.specialistPracticeDay[skill]=state.day;
+ member.dutyPractice[skill]=Math.min(480,(member.dutyPractice[skill]||0)+amount);
+ return amount;
+}
+function replaceSpecialist(role,id){
+ const p=state.player;
+ const choices=availableSpecialists();
+ const next=SPECIALISTS.assign(p.specialistAssignments,role,id,choices);
+ if(!next){notify('Choose a soldier in your company.');return}
+ const previous=p.specialistAssignments;
+ p.specialistAssignments=next;
+ if(!saveGame(true)){p.specialistAssignments=previous;notify('Could not save your company assignment.');return}
+ showParty();
+ $('partyModalContent').querySelector('[data-company-specialist="'+role+'"]')?.focus();
 }
 function standingLabel(value){return value>=60?'Trusted':value>=25?'Respected':value<=-60?'Outlawed':value<=-25?'Unwelcome':'Neutral'}
 function recruitmentTerms(site){
@@ -327,6 +373,12 @@ function preparePlayer(p,fresh=false){
   attributes:p.stats||p.profile?.attributes,skills:p.profile?.skills,skillXp:p.profile?.skillXp,
   temperament:p.profile?.temperament});
  p.stats=p.profile.attributes;
+ p.specializations=SPECIALIZATIONS.normalize(p.specializations);
+ p.bowMarketPurchases=Object.fromEntries(S.flatMap(site=>Number.isSafeInteger(p.bowMarketPurchases?.[site.id])?
+  [[site.id,p.bowMarketPurchases[site.id]]]:[]));
+ p.specialistAssignments=SPECIALISTS.normalize(p.specialistAssignments);
+ p.specialistPracticeDay=Object.fromEntries(DUTY_SKILLS.filter(key=>Number.isSafeInteger(p.specialistPracticeDay?.[key]))
+  .map(key=>[key,p.specialistPracticeDay[key]]));
  p.statPracticeDay=Object.fromEntries(Object.keys(STATS.SKILLS).filter(skill=>
   Number.isSafeInteger(p.statPracticeDay?.[skill])).map(skill=>[skill,p.statPracticeDay[skill]]));
  p.statPoints=Math.max(0,Number(p.statPoints)||0);
@@ -350,7 +402,11 @@ function preparePlayer(p,fresh=false){
    const saved=members[slot],valid=Number.isSafeInteger(saved?.id)&&saved.id>=1&&saved.id<=1e9&&!usedIds.has(saved.id);
    const id=valid?saved.id:p.nextTrooperId++;
    usedIds.add(id);
-   return {id,service:clamp(Number.isFinite(saved?.service)?Math.floor(saved.service):g.training[slot],0,36)};
+   const dutyPractice=Object.fromEntries(DUTY_SKILLS.flatMap(skill=>{
+    const amount=saved?.dutyPractice?.[skill];
+    return Number.isFinite(amount)&&amount>0?[[skill,clamp(Math.floor(amount),0,480)]]:[];
+   }));
+   return {id,service:clamp(Number.isFinite(saved?.service)?Math.floor(saved.service):g.training[slot],0,36),dutyPractice};
   });
   if(!ARMORY.getBranch(g.faction,g.tier,g.unitId))delete g.unitId;
  }
@@ -850,15 +906,16 @@ function advanceEconomy(){
   market.lastDay=state.day;
  }
 }
-function dailyWages(rawWageAdjustment=0){
+function dailyWages(rawWageAdjustment=0,stewardship=specialistFor('quartermaster').effect){
  const p=state.player;
  const raw=p.roster.reduce((sum,g)=>sum+g.count*TROOP_WAGES[g.tier],rawWageAdjustment);
- return Math.max(0,Math.ceil(raw*(p.perks.includes('quartermaster')?.85:1)*(1-.13*heroEffect('stewardship'))-1e-8));
+ const baseline=Math.max(0,Math.ceil(raw*(p.perks.includes('quartermaster')?.85:1)-1e-8));
+ return baseline-Math.round(baseline*.13*stewardship);
 }
-function dailyProvisions(){
+function dailyProvisions(stewardship=specialistFor('quartermaster').effect){
  const baseNeed=Math.max(1,Math.ceil(rosterCount()/10));
  return Math.max(1,Math.ceil(baseNeed*(state.player.perks.includes('quartermaster')?.85:1)*
-  (1-.19*heroEffect('stewardship'))-1e-8));
+  (1-.19*stewardship)-1e-8));
 }
 function advanceDay(){
  state.day++;advanceEconomy();
@@ -963,7 +1020,7 @@ function consumeFood(){
  const wage=dailyWages();
  if(p.gold>=wage){
   p.gold-=wage;p.morale=clamp(p.morale+1,0,100);
-  if(wage>0&&fed)practiceHero('stewardship',8,true);
+  if(wage>0&&fed)practiceDuty('quartermaster',8);
   log('Day '+state.day+': paid '+wage+' denars in troop wages.');
  }
  else{
@@ -1273,17 +1330,19 @@ function completeQuest(id){
 }
 function innTreatmentPreview(){
  const p=state.player,wounded=p.roster.reduce((sum,g)=>sum+g.wounded,0);
- const medicine=heroEffect('medicine');
- const capacity=clamp(Math.round(3+medicine*2),2,4);
+ const medic=specialistFor('medic'),medicine=medic.effect;
+ const capacity=clamp(Math.round(3+medicine*2),2,4),treated=Math.min(capacity,wounded);
  const heal=Math.round(32+medicine*16)+(p.perks.includes('fieldMedic')?16:0);
- return {wounded,treated:Math.min(capacity,wounded),heroHeal:Math.min(100-p.hp,heal),price:20,wages:dailyWages(),provisions:dailyProvisions()};
+ return {wounded,treated,treatmentBonus:treated-Math.min(3,wounded),medic,
+  heroHeal:Math.min(100-p.hp,heal),price:20,wages:dailyWages(),provisions:dailyProvisions()};
 }
 function fieldRestPreview(){
  const p=state.player,provisions=2,hours=6;
- const heroHeal=Math.min(100-p.hp,Math.round(15+heroEffect('medicine')*10)+(p.perks.includes('fieldMedic')?16:0));
+ const medic=specialistFor('medic');
+ const heroHeal=Math.min(100-p.hp,Math.round(15+medic.effect*10)+(p.perks.includes('fieldMedic')?16:0));
  const reason=!heroHeal?'Hero already at full health':
   p.fieldRestDay===state.day?'Camp again tomorrow':p.food<provisions?'Needs '+provisions+' provisions':'';
- return {provisions,hours,heroHeal,reason};
+ return {provisions,hours,heroHeal,reason,medic};
 }
 function fieldRest(){
  const preview=fieldRestPreview();
@@ -1292,7 +1351,7 @@ function fieldRest(){
  stopWaiting();
  p.food-=preview.provisions;p.hp+=preview.heroHeal;
  advanceCampaignHours(preview.hours);p.fieldRestDay=state.day;
- practiceHero('medicine',8,true);
+ practiceDuty('medic',8,preview.medic);
  log('Camped in the field and recovered '+preview.heroHeal+' hero health.');
  notify('Camped for '+preview.hours+' hours · +'+preview.heroHeal+' hero health.');
  refreshUI();saveGame(true);return true;
@@ -1330,7 +1389,7 @@ function performSettlementAction(action,id,quantity=1){
    group.wounded-=treated;remaining-=treated;
    if(!remaining)break;
   }
-  if(recovery.treated||recovery.heroHeal)practiceHero('medicine',10,true);
+  if(recovery.treated||recovery.heroHeal)practiceDuty('medic',10,recovery.medic);
   log('Rested at '+site.name+' and treated '+recovery.treated+' wounded troops.');
   notify('Rested until morning · '+recovery.treated+' troops recovered.');
  }else if(action==='granary'){buildGranary(id);return;
@@ -1564,7 +1623,8 @@ function showTown(id){
  const terms=recruitmentTerms(site),rest=innTreatmentPreview();
  $('townInnSummary').innerHTML=
   '<div class="town-service-stat"><b>'+state.player.hp+' → '+(state.player.hp+rest.heroHeal)+' / 100</b><small>Hero health before upkeep</small></div>'+
-  '<div class="town-service-stat"><b>'+rest.treated+' of '+rest.wounded+'</b><small>Wounded ready by morning</small></div>'+
+  '<div class="town-service-stat"><b>'+rest.treated+' of '+rest.wounded+'</b><small>Wounded ready by morning'+
+   (rest.treatmentBonus?' · '+signedAmount(rest.treatmentBonus)+' from '+esc(specialistName(rest.medic)):'')+'</small></div>'+
   '<div class="town-service-stat"><b>'+rest.price+' denars</b><small>Room and treatment</small></div>'+
   '<p class="town-service-note">Rest until morning. Daily upkeep is '+rest.wages+' denars and '+rest.provisions+' provisions.</p>';
  const granaryBuilt=!!state.settlementProjects[id]?.granary;
@@ -1583,16 +1643,19 @@ function showTown(id){
  $('townNewsText').textContent=townRumor(site);
  $('townNewsAction').innerHTML=renderActions([{act:'rumors',id,primary:true,label:'Ask for fresh news'}]);
  const market=townMarket(id);
- $('townShop').innerHTML=market.map(item=>{
+ $('townShop').innerHTML=renderMarketBow(site)+market.map(item=>{
   const it=ITEMS[item.id],owned=item.id==='food'?state.player.food:state.player.inventory[item.id]||0;
   const resource=!!it.resource,quantity=resource?5:1,total=item.price*quantity;
   const stockLabel=resource?item.stock+' / '+item.capacity+' in stock':item.stock+' in stock';
+  const discount=(marketPrice(site,item.id,false)-item.price)*quantity;
+  const priceEffect=discount?' · Persuasion '+signedAmount(-discount)+' denars':'';
   const buyDisabled=resource?item.stock<quantity||state.player.gold<total:item.stock<1||state.player.gold<item.price;
   const buyLabel=resource?'Buy 5 · '+total:item.id==='food'?'Buy provisions · '+item.price:'Buy · '+item.price;
   const sell=resource?'<button class="btn small secondary" data-sell-resource="'+item.id+'" '+(owned<1||item.stock>=item.capacity?'disabled':'')+'>Sell up to 5</button>':item.id==='food'?'<button class="btn small secondary" data-sell-food '+(owned<8||item.stock>=item.capacity?'disabled':'')+'>Sell 8 · '+marketSalePrice(site,'food')+'</button>':'';
   const itemDetail=it.slot?ITEM_SLOT_LABELS[it.slot]+' · '+owned+' owned':owned+(resource?' units owned':' owned');
   const favored=PLACE_ROLES.marketFactor(placeRoles,id,item.id,'sale')>1;
-  return '<article class="shop-item'+(resource?' resource-item':'')+'"><span class="shop-icon">'+it.icon+'</span><span><b>'+esc(it.name)+'</b><small>'+esc(itemDetail)+' · '+stockLabel+(site.specialty===item.id?' · local specialty':favored?' · local demand':'')+'</small></span><span class="shop-actions"><button class="btn small" data-buy-item="'+item.id+'" '+(buyDisabled?'disabled':'')+'>'+buyLabel+'</button>'+sell+'</span></article>'
+  const gear=item.id==='bow'?showGearAdvice({itemId:item.id}):'';
+  return '<article class="shop-item'+(resource?' resource-item':'')+'"><span class="shop-icon">'+it.icon+'</span><span><b>'+esc(it.name)+'</b><small>'+esc(itemDetail)+' · '+stockLabel+esc(priceEffect)+(site.specialty===item.id?' · local specialty':favored?' · local demand':'')+'</small>'+gear+'</span><span class="shop-actions"><button class="btn small" data-buy-item="'+item.id+'" '+(buyDisabled?'disabled':'')+'>'+buyLabel+'</button>'+sell+'</span></article>'
  }).join('');
  $('townWorkshopNotice').textContent='';renderWorkshop(site);
  $('townContracts').innerHTML=renderTownContracts(id);
@@ -1760,6 +1823,38 @@ function handleWorkshopAction(event){
  if(control)$(event.target.id).focus();
  return true;
 }
+function marketBowOffer(site){
+ if(site?.type!=='capital')return null;
+ const stock=state.player.bowMarketPurchases[site.id]!==state.day;
+ const build={...FORGE.defaultBuild('bow'),limbs:'long',grip:'light',string:'waxed',finish:'balanced',name:'Border Longbow'};
+ const weapon=FORGE.resolve(build);
+ if(!weapon)return null;
+ const base=ITEMS.bow.price+weapon.cost.gold+FORGE_MATERIALS.reduce((total,id)=>total+weapon.cost[id]*ITEMS[id].price,0);
+ const price=Math.round(base*(1-.12*heroEffect('persuasion')));
+ return {build,weapon,price,discount:base-price,stock,...equipmentAdvice({weapon})};
+}
+function renderMarketBow(site){
+ const offer=marketBowOffer(site);
+ if(!offer)return '';
+ const {weapon,price,discount,stock,requirement,bowComparison}=offer,canBuy=stock&&state.player.gold>=price;
+ return '<article class="shop-item"><span class="shop-icon">🏹</span><span><b>'+esc(weapon.name)+'</b><small>'+
+  (stock?'1 in stock':'Restocks tomorrow')+(discount?' · Persuasion '+signedAmount(-discount)+' denars':'')+'</small>'+
+  CHAR_UI.renderGearRequirement(requirement)+CHAR_UI.renderBowComparison(bowComparison)+
+  '</span><button class="btn small" type="button" data-buy-market-bow'+(canBuy?'':' disabled')+'>Buy · '+price+'</button></article>';
+}
+function buyMarketBow(){
+ const site=S[state?.currentTownId],p=state?.player;
+ if(!p||!site||!withinReach(p,site,TOWN_ENTRY_RANGE)||$('screenTown').classList.contains('hidden'))return false;
+ const offer=marketBowOffer(site);
+ if(!offer?.stock||p.gold<offer.price)return false;
+ const recipe=FORGE.normalizeBuild(offer.build),purchased=commitSmithy('Bought '+offer.weapon.name+'.',player=>{
+  player.gold-=offer.price;player.bowMarketPurchases[site.id]=state.day;
+  player.forge.items.push({id:'forge:'+player.forge.nextId++,build:recipe});
+  practiceHero('persuasion',7,true);
+ });
+ if(purchased)showTown(site.id);
+ return purchased;
+}
 function buyItem(id){
  const it=ITEMS[id],p=state?.player,site=S[state?.currentTownId];if(!it||!p||!site)return;
  const market=ensureMarket(site),item=townMarket(site.id).find(v=>v.id===id);if(!item||item.stock<1){notify('The local market is sold out.');return}
@@ -1825,6 +1920,22 @@ function currentForgedWeapon(){
  const item=forge?.items.find(item=>item.id===forge.equipped);
  return item?FORGE.resolve(item.build):null;
 }
+function equipmentAdvice(candidate){
+ const p=state.player;
+ const current={itemId:p.equipment.weapon,weapon:currentForgedWeapon()};
+ const requirement=EQUIPMENT_RULES.check(p.profile,candidate);
+ const bow=candidate.itemId==='bow'||candidate.weapon?.category==='bow';
+ return {requirement,bowComparison:bow?EQUIPMENT_RULES.compareBows(p.profile,current,candidate,{perks:p.perks}):null};
+}
+function showGearAdvice(candidate){
+ const {requirement,bowComparison}=equipmentAdvice(candidate);
+ return CHAR_UI.renderGearRequirement(requirement)+CHAR_UI.renderBowComparison(bowComparison);
+}
+function equipRequirement(candidate){
+ const requirement=EQUIPMENT_RULES.check(state.player.profile,candidate);
+ if(!requirement.eligible)notify(requirement.reason||'Train the required skills before equipping this weapon.');
+ return requirement.eligible;
+}
 function smithyQuote(build,siteId){
  const weapon=FORGE.resolve(build),p=state?.player;
  if(!weapon||!p)return null;
@@ -1832,7 +1943,7 @@ function smithyQuote(build,siteId){
  const gold=Math.max(1,Math.round(weapon.cost.gold*(1-.18*heroEffect('smithing'))));
  const fullGold=gold+Math.ceil(FORGE_MATERIALS.reduce((sum,id)=>sum+materials[id]*ITEMS[id].price,0)*1.5);
  const available=smithyAvailable(siteId);
- return {weapon,materials,gold,fullGold,
+ return {weapon,materials,gold,fullGold,...equipmentAdvice({weapon}),
   canMaterials:available&&p.gold>=gold&&FORGE_MATERIALS.every(id=>(p.inventory[id]||0)>=materials[id]),
   canGold:available&&p.gold>=fullGold};
 }
@@ -1840,6 +1951,7 @@ function commitSmithy(message,apply){
  const p=state.player,forge=p.forge;
  const before={gold:p.gold,inventory:{...p.inventory},equipment:{...p.equipment},armory:{...p.armory},
   profile:{...p.profile,skills:{...p.profile.skills},skillXp:{...p.profile.skillXp}},statPracticeDay:{...p.statPracticeDay},
+  bowMarketPurchases:{...p.bowMarketPurchases},
   forge:{...forge,items:forge.items.slice(),troops:{...forge.troops},rangedTroops:{...forge.rangedTroops}}};
  apply(p);
  if(!saveGame(true)){
@@ -1880,7 +1992,8 @@ function smithyInventory(siteId){
   const weapon=FORGE.resolve(build),equipped=p.forge.equipped===id;
   const salvage=Object.fromEntries(FORGE_MATERIALS.filter(key=>weapon.cost[key]>=2).map(key=>[key,Math.floor(weapon.cost[key]/2)]));
   const cost=smithyQuote(build,siteId);
-  return {id,name:weapon.name,quantity:1,crafted:true,weapon,equipped,canEquip:!equipped,
+  return {id,name:weapon.name,quantity:1,crafted:true,weapon,equipped,
+   requirement:cost.requirement,bowComparison:equipped?null:cost.bowComparison,canEquip:!equipped&&cost.requirement.eligible,
    sellPrice:Math.floor(cost.fullGold*.42),salvage,troopChoices:available&&!equipped?smithyTroopChoices(weapon.category):[]};
  });
  const stock=Object.entries(FORGE_GEAR_SALVAGE).filter(([id])=>p.inventory[id]>=1).map(([id,salvage])=>{
@@ -1897,13 +2010,14 @@ function equipSmithyWeapon(id){
  if(forged){
   if(p.forge.equipped===id)return false;
   const weapon=FORGE.resolve(forged.build);
+  if(!weapon||!equipRequirement({weapon}))return false;
   return commitSmithy('Equipped '+weapon.name+'.',p=>{
    if(p.equipment.weapon)grantItem(p.equipment.weapon);
    p.equipment.weapon=null;p.forge.equipped=id;
   });
  }
  const item=Object.hasOwn(ITEMS,id)?ITEMS[id]:null;
- if(!item?.slot||item.lootOnly||!(p.inventory[id]>=1))return false;
+ if(!item?.slot||item.lootOnly||!(p.inventory[id]>=1)||!equipRequirement({itemId:id}))return false;
  return commitSmithy('Equipped '+item.name+'.',p=>{
   const slot=item.slot,old=p.equipment[slot];
   p.inventory[id]--;
@@ -2015,6 +2129,27 @@ function improveStat(name){
  if(!p||p.statPoints<1||!Object.hasOwn(STATS.ATTRIBUTES,name)||p.stats[name]>=STATS.MAX_ATTRIBUTE)return;
  p.stats[name]++;p.statPoints--;
  log('Improved '+name+'.');saveGame(true);refreshUI();showCharacter();
+}
+function chooseSpecialization(id){
+ const p=state.player,previous=p.specializations;
+ const next=SPECIALIZATIONS.select(p.profile,previous,id);
+ if(!next){notify('This specialization is unavailable.');return}
+ p.specializations=next;
+ if(!saveGame(true)){p.specializations=previous;notify('Could not save your specialization.');return}
+ log('You chose a new combat specialization.');
+ showCharacter();
+}
+function renderSpecializations(p){
+ const rows=SPECIALIZATIONS.choices(p.profile,p.specializations);
+ return '<details class="eventbox"'+(rows.some(row=>!row.chosen&&p.profile.skills[row.skill]>=row.required)?' open':'')+
+  '><summary>Combat specializations</summary>'+rows.map(row=>{
+   const value=p.profile.skills[row.skill],available=value>=row.required;
+   return '<div class="section-caption">'+esc(STATS.SKILLS[row.skill])+' '+value+' / '+row.required+'</div>'+
+    row.choices.map(perk=>'<article class="perk-card"><div><b>'+esc(perk.name)+'</b><small>'+esc(perk.description)+
+     '</small></div><button class="btn small" type="button" data-specialization="'+esc(perk.id)+'"'+
+     (row.chosen||!available?' disabled':'')+'>'+(row.chosen===perk.id?'Chosen':row.chosen?'Closed':available?'Choose':'Locked')+
+     '</button></article>').join('');
+  }).join('')+'</details>';
 }
 function learnPerk(id){
  const p=state?.player;if(!p||p.perkPoints<1||!PERKS[id]||p.perks.includes(id))return;
@@ -2176,7 +2311,8 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   const camp=party.campAssaultId!=null?CAMPS.lookup(state.hideouts,party.campAssaultId):banditCampForParty(party.id);
  const opposingLeader=partyLeader(party,camp);
  const session={status:'active',sessionId,partyId:party.id,kind:party.kind,
-  heroProfile:state.player.profile,enemyCommanderProfile:opposingLeader?.profile,enemyCommanderName:opposingLeader?.name,
+  heroProfile:state.player.profile,specializations:state.player.specializations,
+  enemyCommanderProfile:opposingLeader?.profile,enemyCommanderName:opposingLeader?.name,
   ...(party.kind==='bandit'?{banditProfileId:banditProfile(party).id,banditCampLevel:camp?.level||1,
    banditName:party.campAssaultId!=null?camp?.name:partyName(party),banditSeed:state.hideouts.seed+'-'+party.id,campAssaultId:party.campAssaultId}:{}),
   faction:party.faction,enemyCount:Math.min(MAX_DEPLOYED,party.strength),
@@ -2195,7 +2331,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   try{localStorage.removeItem('ua-campaign-battle-session-v1')}catch(e){}
   notify('Browser storage is needed for campaign battles.');return;
  }
- window.location.href='campaign-battle.html?campaign=1&v=4.29'+(deploymentPlanner?'&deploy=1':'');
+ window.location.href='campaign-battle.html?campaign=1&v=4.30'+(deploymentPlanner?'&deploy=1':'');
 }
 function skirmish(id,deploymentPlanner=false){
  const party=state?.parties.find(p=>p.id===id&&p.active);
@@ -2326,11 +2462,20 @@ function consumeBattleResult(){
   changeStanding(party.faction,-28);log('Raiding a merchant caravan damaged your standing with '+F[party.faction].name+'.');
  }
  const casualties=applyTroopBattleResult(result,session);
- const pursuit=result.heroPractice;
+ const pursuit=result.heroPractice,practiceReport=[];
+ const practiceSources={melee:'landed melee hits',archery:'landed ranged hits',riding:'mounted movement'};
  if(session?.sessionId===result.sessionId){
-  for(const skill of ['melee','archery','riding']){
+  for(const [skill,source] of Object.entries(practiceSources)){
    const actions=Number.isFinite(pursuit?.[skill])?clamp(Math.floor(pursuit[skill]),0,12):0;
-   if(actions)practiceHero(skill,Math.min(24,actions*4));
+   if(!actions||p.profile.skills[skill]>=STATS.MAX_SKILL)continue;
+   const before=p.profile.skills[skill],progress=p.profile.skillXp[skill];
+   const ranks=practiceHero(skill,Math.min(24,actions*4));
+   let gained=p.profile.skillXp[skill]-progress;
+   for(let rank=before;rank<before+ranks;rank++)gained+=STATS.threshold(rank);
+   const unlock=ranks&&SPECIALIZATIONS.choices(p.profile,p.specializations).some(row=>
+    row.skill===skill&&row.available&&before<row.required);
+   if(gained>0)practiceReport.push(STATS.SKILLS[skill]+' +'+gained+' practice · '+source+
+    (ranks?' · now '+p.profile.skills[skill]:'')+(unlock?' · specialization now available':''));
   }
  }
  p.hp=clamp(Math.round(100*result.heroHp/result.heroMaxHp),14,100);
@@ -2397,7 +2542,8 @@ function consumeBattleResult(){
  $('aftermathDetails').innerHTML='<b>'+esc(reason)+'</b><p>'+
   casualties.killed+' killed or captured · '+casualties.wounded+' incapacitated · '+
   casualties.survivors+' returned fit · '+casualties.trained+' gained training.</p><p>Hero health '+p.hp+'% · Company morale '+Math.round(p.morale)+
-  '/100. Wounded troops recover at inns.</p>';
+  '/100. Wounded troops recover at inns.</p>'+
+  (practiceReport.length?'<ul class="aftermath-practice">'+practiceReport.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>':'');
  if(captives&&(captives.captured||captives.overflow)){
   const secured=captives.captured?captives.captured+' taken prisoner. ':'';
   const released=captives.overflow?captives.overflow+' surrendered and were released.':'';
@@ -2844,7 +2990,7 @@ function landmarkThreats(place,range){
  return state.parties.filter(p=>p.active&&p.kind==='bandit'&&dist(p.x,p.y,place.x,place.y)<range)
   .sort((a,b)=>dist(a.x,a.y,place.x,place.y)-dist(b.x,b.y,place.x,place.y));
 }
-function scoutRange(){return Math.round(2100*(1+.28*heroEffect('scouting')))}
+function scoutRange(scout=specialistFor('scout')){return Math.round(2100*(1+.28*scout.effect))}
 function renderLandmark(place,scouted=false){
  const [role,description]=landmarkRole(place),visited=state.visitedLandmarks.includes(place.id);
  const camp=place.kind==='hideout'&&CAMPS.byLandmark(state.hideouts,place.id);
@@ -2868,9 +3014,12 @@ function renderLandmark(place,scouted=false){
   actions.push({act:'attackHideout',primary:true,label:'Attack hideout'});
   if(raider)actions.push({act:'trackOutlaws',id:raider.id,label:'Track raiders'});
  }else if(place.kind==='watchtower'){
+  const scout=specialistFor('scout'),range=scoutRange(scout),bonus=range-2100;
   actions.push({act:'scoutRoads',primary:true,label:'Scout the roads'});
+  if(bonus)detail+='<p>Scouting range '+(range/100).toFixed(1)+' leagues · '+
+   esc(signedAmount(Math.round(bonus/10)/10)+' leagues from '+specialistName(scout))+'</p>';
   if(scouted){
-   const sightings=landmarkThreats(place,scoutRange()),nearest=sightings[0];
+   const sightings=landmarkThreats(place,range),nearest=sightings[0];
    detail+='<p>'+esc(nearest?sightings.length+' outlaw '+(sightings.length===1?'party':'parties')+' in sight. Closest near '+W.closestSettlement(nearest.x,nearest.y).name+'.':
     'The roads within sight are clear of outlaws.')+'</p>';
    if(nearest)actions.push({act:'trackOutlaws',id:nearest.id,label:'Find closest outlaws'});
@@ -2896,7 +3045,7 @@ function searchLandmark(place){
  const gold=['ruins','watchtower','shrine'].includes(place.kind)?45:15;
  const biome=W.tileAt(place.x,place.y).kind,resource=['forest','taiga','rainforest'].includes(biome)?'timber':['mountain','hills'].includes(biome)?'iron':['desert','scrub'].includes(biome)?'salt':['steppe','grass','marsh'].includes(biome)?'grain':'tools',found=2+Math.floor(W.hash(id,state.day+71)*4);
  state.player.food+=food;state.player.gold+=gold;grantItem(resource,found);grantXP(20);
- practiceHero('scouting',9,true);
+ practiceDuty('scout',9);
  if(place.kind==='shrine')state.player.morale=clamp(state.player.morale+8,0,100);
  log('Explored '+place.name+'. Found '+food+' provisions, '+found+' '+resource+', '+gold+' denars and gained 20 XP.');
  notify(place.name+' explored · +'+food+' food · +'+found+' '+resource+' · +'+gold+' denars · +20 XP');
@@ -3216,6 +3365,28 @@ function updateTrooperInspector(details){
  const build=kingdomLoadout(group.faction,group.tier,group.unitId);
  details.querySelector('[data-trooper-stats]').innerHTML=CHAR_UI.renderStats(troopCharacter(group,slot,build),{readOnly:true});
 }
+function specialistPanel(){
+ const choices=availableSpecialists(),assigned=state.player.specialistAssignments;
+ const roles=Object.entries(SPECIALISTS.ROLES).map(([id,role])=>{
+  const effective=specialistFor(id),selected=assigned[id],heroSkill=state.player.profile.skills[role.skill];
+  const roster=choices.slice().sort((a,b)=>a.wounded-b.wounded||
+   b.profile.skills[role.skill]-a.profile.skills[role.skill]||a.id-b.id);
+  const known=roster.some(member=>member.id===selected);
+  const missing=typeof selected==='number'&&!known?'<option value="'+selected+'" selected disabled>Soldier '+selected+' · Unavailable</option>':'';
+  const options=roster.map(member=>'<option value="'+member.id+'"'+(member.id===selected?' selected':'')+'>'+
+   esc(member.name)+' · '+member.profile.skills[role.skill]+(member.wounded?' · Wounded':'')+'</option>').join('');
+  const benefit=id==='scout'?(scoutRange(effective)/100).toFixed(1)+' leagues of sight':
+   id==='medic'?'Treat up to '+clamp(Math.round(3+effective.effect*2),2,4)+' soldiers at an inn':
+   dailyWages(0,effective.effect)+' denars and '+dailyProvisions(effective.effect)+' provisions per day';
+  const backup=selected!=null&&effective.id==='hero'&&selected!=='hero'?' · '+effective.status:'';
+  return '<label class="quantity-action"><span><b>'+esc(role.name)+'</b><small class="quantity-meta">'+
+   esc(specialistName(effective)+' · '+benefit+backup)+'</small></span><select data-company-specialist="'+id+'">'+
+   '<option value=""'+(selected==='hero'||selected===null?' selected':'')+'>'+esc(state.player.name)+' · '+heroSkill+'</option>'+
+   missing+options+'</select></label>';
+ }).join('');
+ return '<details class="eventbox"'+(Object.values(assigned).some(Boolean)?' open':'')+
+  '><summary>Company specialists</summary>'+roles+'</details>';
+}
 function showParty(){
  if(!state)return;
  const p=state.player,groups=p.roster.map(partyGroupStatus),recovery=fieldRestPreview();
@@ -3239,7 +3410,7 @@ function showParty(){
    trooperInspector(group,index)+renderQuantityAction('promote',index)+
    '<div class="party-kit-actions"><button type="button" class="btn" data-edit-kit="'+index+'">⚒ Design weapon</button></div></article>';
  }).join('');
- $('partyModalContent').innerHTML=readiness+rest+(cards||'<p>No troops in your company.</p>');
+ $('partyModalContent').innerHTML=readiness+specialistPanel()+rest+(cards||'<p>No troops in your company.</p>');
  $('partyPrisonerNotice').textContent='';renderPrisoners();
  openModal('screenParty');
 }
@@ -3319,7 +3490,7 @@ function assignWeapon(reset=false){
 function showCharacter(){
  if(!state)return;const p=state.player,f=F[p.origin];
  const portrait=CHAR_UI?.portraitMarkup?.({...p.appearance,age:p.age},p.name+' portrait')||'<div class="hero-icon">'+esc(f.symbol)+'</div>';
- const stats=CHAR_UI.renderStats(p.profile,{points:p.statPoints});
+ const stats=CHAR_UI.renderStats(p.profile,{points:p.statPoints})+renderSpecializations(p);
  const forged=currentForgedWeapon();
  const usesBow=(forged?forged.category==='bow':p.equipment.weapon==='bow');
  const bowStatus=usesBow?(p.equipment.quiver!=='quiver'?'Equip an arrow quiver':p.inventory.arrows>0?p.inventory.arrows+' arrows':'Out of arrows'):'';
@@ -3331,6 +3502,8 @@ function showCharacter(){
  const inventory=Object.entries({...p.inventory,food:p.food}).filter(([,count])=>count>0).map(([id,count])=>{
   const item=ITEMS[id];if(!item)return'';
   const equippable=item.slot&&!item.lootOnly;
+  const requirement=equippable?EQUIPMENT_RULES.check(p.profile,{itemId:id}):null;
+  const advice=id==='bow'?showGearAdvice({itemId:id}):requirement?.requirements.length?CHAR_UI.renderGearRequirement(requirement):'';
   let detail=item.lootOnly?'Sell or salvage at a smithy':'';
   if(equippable){
    if(item.slot==='quiver')detail='Choose your ammo type';
@@ -3340,8 +3513,8 @@ function showCharacter(){
    }
   }
   return '<div class="inventory-item"><span>'+item.icon+' '+esc(item.name)+' <small>×'+count+
-   (detail?' · '+esc(detail):'')+'</small></span>'+
-   (equippable?'<button class="btn small" type="button" data-equip="'+id+'">Equip</button>':'')+'</div>';
+   (detail?' · '+esc(detail):'')+'</small>'+advice+'</span>'+
+   (equippable?'<button class="btn small" type="button" data-equip="'+id+'"'+(requirement.eligible?'':' disabled')+'>Equip</button>':'')+'</div>';
  }).join('')||'<p class="subtle">Your pack is empty.</p>';
  const perkChoices=Object.entries(PERKS).map(([id,perk])=>'<article class="perk-card"><div><b>'+perk.icon+' '+esc(perk.name)+'</b><small>'+esc(perk.description)+'</small></div><button class="btn small" data-perk="'+id+'" '+(p.perkPoints<1||p.perks.includes(id)?'disabled':'')+'>'+(p.perks.includes(id)?'Learned':'Learn')+'</button></article>').join('');
  const learned=p.perks.length?p.perks.map(id=>'<span class="statuspill">'+PERKS[id].icon+' '+esc(PERKS[id].name)+'</span>').join(' '):'<p class="subtle">Choose a perk when you earn a perk point. One is granted every three levels.</p>';
@@ -3543,7 +3716,7 @@ $('landmarkActions').addEventListener('click',e=>{
   !withinReach(state.player,place,LANDMARK_RANGE))return;
  switch(action.dataset.act){
   case 'scoutRoads':
-   if(landmarkThreats(place,scoutRange()).length){practiceHero('scouting',10,true);saveGame(true)}
+   if(landmarkThreats(place,scoutRange()).length){practiceDuty('scout',10);saveGame(true)}
    renderLandmark(place,true);break;
   case 'restAtLandmark':if(!landmarkThreats(place,235).length&&fieldRest())renderLandmark(place);break;
   case 'crossLandmark':crossLandmark(place);break;
@@ -3659,7 +3832,9 @@ $('partyModalContent').addEventListener('toggle',event=>{
  if(event.target.open&&event.target.matches('[data-trooper-group]'))updateTrooperInspector(event.target);
 },true);
 $('partyModalContent').addEventListener('change',event=>{
- if(event.target.matches('[data-trooper-slot]'))updateTrooperInspector(event.target.closest('[data-trooper-group]'));
+ const select=event.target;
+ if(select.matches('[data-trooper-slot]'))updateTrooperInspector(select.closest('[data-trooper-group]'));
+ if(select.matches('[data-company-specialist]'))replaceSpecialist(select.dataset.companySpecialist,select.value?Number(select.value):null);
 });
 for(const root of [$('partyModalContent'),$('screenTown')]){
  root.addEventListener('input',event=>{
@@ -3678,7 +3853,15 @@ $('partyModalContent').addEventListener('click',e=>{
  if(edit)openArmory(state.player.roster[Number(edit.dataset.editKit)]);
 });
 $('partyPrisoners').addEventListener('click',e=>handlePrisonerClick(e,false));
-$('characterModalContent').addEventListener('click',e=>{const equip=e.target.closest('[data-equip]'),stat=e.target.closest('[data-stat]'),perk=e.target.closest('[data-perk]');if(equip)equipItem(equip.dataset.equip);else if(stat)improveStat(stat.dataset.stat);else if(perk)learnPerk(perk.dataset.perk)});
+$('characterModalContent').addEventListener('click',event=>{
+ const target=event.target.closest('[data-equip],[data-stat],[data-perk],[data-specialization]');
+ if(!target||target.disabled)return;
+ const {equip,stat,perk,specialization}=target.dataset;
+ if(equip)equipItem(equip);
+ else if(stat)improveStat(stat);
+ else if(perk)learnPerk(perk);
+ else if(specialization)chooseSpecialization(specialization);
+});
 function startEscort(id){
  if(CORRIDORS.mission(state.corridor,id)?.kind!=='shipment'||!state.parties.some(p=>p.id===id&&p.active))return;
  modalStack=[];showScreen(null);followParty(id,true);saveGame(true);
@@ -3713,6 +3896,8 @@ $('screenTown').addEventListener('click',e=>{
   else performSettlementAction(action.dataset.act,Number(action.dataset.id));
   return;
  }
+ const marketBow=e.target.closest('[data-buy-market-bow]');
+ if(marketBow){if(!marketBow.disabled)buyMarketBow();return}
  const item=e.target.closest('[data-buy-item]');if(item){buyItem(item.dataset.buyItem);return}
  const sold=e.target.closest('[data-sell-resource]');if(sold){sellResource(sold.dataset.sellResource);return}
  if(e.target.closest('[data-sell-food]')){sellFood();return}

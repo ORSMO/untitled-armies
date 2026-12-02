@@ -2,6 +2,12 @@
 
 [Party, troop trees, deployment and equipment](ROADMAP.md)
 
+## V4.30 — Combat specializations and company specialists
+
+At skill 35, choose one Archery specialization and one Melee specialization. The character sheet shows their conditions and progress. Advanced forged bows show their Archery and Strength requirements at the smithy, capital markets, and in the inventory. Bow comparisons show draw, stamina, damage, and range.
+
+Assign a scout, medic, and quartermaster in Company. Their skills affect watchtower scouting, treatment, and daily upkeep. Specialists gain practice through their duties. The hero covers a vacant post or fills in for a wounded or unavailable soldier. Inns, markets, and battle reports show where the bonuses and practice came from.
+
 ## V4.29 — Character stats and training
 
 Character shows five attributes with upgrade previews and eight skills that improve through action. Inspect profiles from the company roster, town and faction panels, and world encounters.

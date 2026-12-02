@@ -125,6 +125,55 @@ function renderCharacterSummary(profile){
   '<details class="character-summary-inspect"><summary>Inspect</summary>'+renderStats(profile,{readOnly:true})+'</details></section>';
 }
 
-window.UACharacterUI={init,readAppearance,showAppearance,portraitMarkup,renderStats,renderCharacterSummary};
+function renderGearRequirement(check){
+ if(!check||typeof check!=='object')return '<section class="gear-requirement is-unavailable" role="status">Training requirements unavailable</section>';
+ const requirements=Array.isArray(check.requirements)?check.requirements:[];
+ if(!requirements.length)return '<section class="gear-requirement is-ready" role="status"><strong>Ready to equip</strong></section>';
+ const rows=requirements.map(entry=>{
+  const value=Math.max(0,safeNumber(entry?.value,0)),required=Math.max(0,safeNumber(entry?.required,0));
+  const met=value>=required;
+  return '<li class="gear-requirement-row '+(met?'is-met':'is-missing')+'"><span>'+escapeHTML(entry?.label||labelFor(entry?.key||'training',{}))+
+   '<small>'+escapeHTML(entry?.kind==='skill'?'Skill':'Attribute')+'</small></span><b>'+value+' / '+required+'</b></li>';
+ }).join('');
+ const eligible=check.eligible===true;
+ const reason=check.reason?'<p>'+escapeHTML(check.reason)+'</p>':'';
+ return '<section class="gear-requirement '+(eligible?'is-ready':'is-blocked')+'" role="status"><strong>'+
+  (eligible?'Training met':'Training needed')+'</strong><ul>'+rows+'</ul>'+reason+'</section>';
+}
+
+function renderBowComparison(comparison){
+ if(!comparison?.valid||!comparison.next){
+  return '<section class="bow-comparison is-unavailable" role="status">'+escapeHTML(comparison?.reason||'Bow comparison unavailable')+'</section>';
+ }
+ const before=comparison.current,after=comparison.next,delta=comparison.delta;
+ const fmt=(value,digits=2)=>Number.isFinite(Number(value))?Number(value).toFixed(digits):'—';
+ const signed=(value,digits=2)=>{
+  const number=Number(value);
+  return !Number.isFinite(number)?'—':number===0?'±0':(number>0?'+':'−')+Math.abs(number).toFixed(digits);
+ };
+ const row=(label,oldValue,newValue,change,unit,digits,goodWhenHigher)=>{
+  const amount=Number(change),better=Number.isFinite(amount)&&amount!==0&&(goodWhenHigher?amount>0:amount<0);
+  return '<div class="bow-comparison-row '+(better?'is-better':Number.isFinite(amount)&&amount!==0?'is-worse':'')+'"><span>'+escapeHTML(label)+
+   '</span><span>'+fmt(oldValue,digits)+' → '+fmt(newValue,digits)+(unit?' '+escapeHTML(unit):'')+'</span><b>'+signed(change,digits)+(unit?' '+escapeHTML(unit):'')+'</b></div>';
+ };
+ if(!before||!delta){
+  const candidateRow=(label,value,unit,digits)=>'<div class="bow-comparison-row bow-candidate-row"><span>'+escapeHTML(label)+
+   '</span><span>'+fmt(value,digits)+(unit?' '+escapeHTML(unit):'')+'</span><b>Candidate</b></div>';
+  return '<section class="bow-comparison bow-comparison-candidate" aria-label="Candidate bow combat stats"><header><span>No bow equipped</span><span aria-hidden="true">→</span><strong>'+escapeHTML(after.name)+'</strong></header>'+
+   '<div class="bow-comparison-rows">'+candidateRow('Base damage',after.damage,'',2)+
+   candidateRow('Draw time',after.draw,'sec',2)+candidateRow('Stamina per shot',after.stamina,'',2)+
+   candidateRow('Effective range',after.range,'',0)+candidateRow('Base reload',after.reload,'sec',2)+'</div>'+
+   (comparison.context?'<small>'+escapeHTML(comparison.context)+'</small>':'')+'</section>';
+ }
+ return '<section class="bow-comparison" aria-label="Bow combat comparison"><header><span>'+escapeHTML(before.name)+'</span><span aria-hidden="true">→</span><strong>'+escapeHTML(after.name)+'</strong></header>'+
+  '<div class="bow-comparison-rows">'+row('Base damage',before.damage,after.damage,delta.damage,'',2,true)+
+  row('Draw time',before.draw,after.draw,delta.draw,'sec',2,false)+
+  row('Stamina per shot',before.stamina,after.stamina,delta.stamina,'',2,false)+
+  row('Effective range',before.range,after.range,delta.range,'',0,true)+
+  row('Base reload',before.reload,after.reload,delta.reload,'sec',2,false)+'</div>'+
+  (comparison.context?'<small>'+escapeHTML(comparison.context)+'</small>':'')+'</section>';
+}
+
+window.UACharacterUI={init,readAppearance,showAppearance,portraitMarkup,renderStats,renderCharacterSummary,renderGearRequirement,renderBowComparison};
 init();
 })();
