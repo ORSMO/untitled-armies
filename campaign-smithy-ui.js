@@ -67,16 +67,16 @@ function create(callbacks){
  let category=categories[0];
 
  function draft(){
-  if(!drafts.has(category))drafts.set(category,forge.defaultBuildV2?.(category)||forge.defaultBuild(category));
+  if(!drafts.has(category))drafts.set(category,(forge.defaultBuildV2?.(category)||forge.defaultBuild(category)));
   return drafts.get(category);
  }
  function options(){return callbacks.options?.(draft(),siteId)||{}}
  function renderQuote(){
-  const preview=workshop.querySelector('[data-smithy-preview]');
-  if(!preview)return;
-  const gearButton='<button type="button" class="btn" data-smithy-mode="gear">Manage gear</button>';
+  const preview=workshop.querySelector('[data-smithy-preview]'),actions=workshop.querySelector('[data-smithy-quote-actions]');
+  if(!preview||!actions)return;
+  const gearButton='<button type="button" class="btn" data-smithy-mode="gear" aria-label="Manage gear">Gear</button>';
   const quote=callbacks.quote(draft(),siteId);
-  if(!quote){preview.innerHTML='<p>Choose a valid weapon build.</p>'+gearButton;return}
+  if(!quote){preview.innerHTML='<p>Choose a valid weapon build.</p>';actions.innerHTML=gearButton;return}
   const materials=Object.entries(quote.materials||{}).filter(([,quantity])=>quantity>0);
   const pack=callbacks.resources();
   const tokens=materials.map(([id,quantity])=>'<span'+((pack[id]||0)<quantity?' class="short"':'')+'>'+
@@ -89,12 +89,11 @@ function create(callbacks){
    (buildStatus?'<p class="smithy-build-status">'+escapeHTML(buildStatus)+'</p>':'')+
    (quote.meleeComparison?'':stats(quote.weapon,baseline)+
     '<small class="smithy-meta smithy-baseline">Compared with a standard '+escapeHTML(categoryName(category).toLowerCase())+'</small>')+
-   equipmentNote(quote)+
-   '<div class="smithy-costs" aria-label="Owned and required materials">'+tokens+'</div>'+
-   '<div class="smithy-actions"><button class="btn primary" type="button" data-smithy-craft="materials" aria-label="Forge with materials and '+
+   '<div class="smithy-costs" aria-label="Owned and required materials">'+tokens+'</div>'+equipmentNote(quote);
+  actions.innerHTML='<button class="btn primary" type="button" data-smithy-craft="materials" aria-label="Forge with materials and '+
     quote.gold+' denars"'+(quote.canMaterials?'':' disabled')+'>Forge · '+quote.gold+'</button>'+
    '<button class="btn" type="button" data-smithy-craft="gold" aria-label="Forge for '+quote.fullGold+' denars without materials"'+
-    (quote.canGold?'':' disabled')+'>Gold only · '+quote.fullGold+'</button>'+gearButton+'</div>';
+    (quote.canGold?'':' disabled')+'>Gold only · '+quote.fullGold+'</button>'+gearButton;
  }
  function renderBuilder(){
   const build=draft(),work=options(),partSet=work.parts||catalog[category]?.parts||forge.catalog[category].parts;
@@ -123,15 +122,15 @@ function create(callbacks){
   const discoveryPanel=lockedParts.length?'<details class="smithy-discoveries"><summary>Discover new parts <span>'+lockedParts.length+'</span></summary><div class="smithy-discovery-list">'+
    lockedParts.map(part=>'<article><div><b>'+escapeHTML(part.name)+'</b><small>'+escapeHTML(part.hint||('Find this '+title(part.slot).toLowerCase()+' at '+(part.source||'another smithy')))+
     '</small></div><button type="button" class="smithy-choice" data-smithy-learn="'+escapeHTML(part.unlockId||part.id)+'"'+
-    ((part.local===true||work.canTeach===true)&&typeof callbacks.learn==='function'?'':' disabled')+'>'+
-    ((part.local===true||work.canTeach===true)?'Learn here':'Travel')+'</button></article>').join('')+'</div></details>':'';
+    (part.local===true&&typeof callbacks.learn==='function'?'':' disabled')+'>'+
+    (part.local===true?'Learn here':'Travel')+'</button></article>').join('')+'</div></details>':'';
   const finishes=(forge.catalog.finishes||[]).map(finish=>'<button type="button" class="smithy-choice'+(finish.id===build.finish?' selected':'')+
    '" data-smithy-finish="'+escapeHTML(finish.id)+'" aria-pressed="'+(finish.id===build.finish?'true':'false')+'">'+escapeHTML(finish.name)+'</button>').join('');
-  const patterns=work.presets||work.templates||forge.regionalPatterns||[];
+  const patterns=work.presets||forge.regionalPatterns||[];
   const patternCards=patterns.filter(item=>!item.category||item.category===category).map(item=>{
    const known=item.known===true||(item.known!==false&&hasUnlock(work.knownUnlocks||work.unlocked,item.unlockId));
    const local=item.local===true||item.settlementId===siteId||item.sourceSettlementId===siteId;
-   const canLearn=!known&&(local||work.canTeach===true)&&typeof callbacks.learn==='function';
+   const canLearn=!known&&local&&typeof callbacks.learn==='function';
    const hint=item.hint||item.sourceName||item.settlementName||item.source||'';
    return '<article class="smithy-pattern'+(!known?' is-locked':'')+'" data-smithy-pattern-card data-pattern-search="'+escapeHTML([item.name,hint,item.category].join(' ').toLowerCase())+'">'+
     '<div><b>'+escapeHTML(item.name)+'</b><small>'+escapeHTML(known?'Pattern known':(hint?'Learn at '+hint:'Pattern undiscovered'))+'</small></div><div class="smithy-pattern-actions">'+
@@ -142,7 +141,7 @@ function create(callbacks){
   const patternShelf=patterns.length?'<details class="smithy-patterns"><summary>Patterns <span>'+patterns.length+'</span></summary>'+
    '<label class="smithy-template-search">Find a pattern<input type="search" inputmode="search" data-smithy-template-filter placeholder="Name or region" aria-label="Filter weapon patterns"></label>'+
    '<div class="smithy-pattern-list">'+patternCards+'</div></details>':'';
-  return '<div class="smithy-layout"><div class="smithy-fields">'+
+  return '<div class="smithy-modes smithy-quote-actions" data-smithy-quote-actions></div><div class="smithy-layout"><div class="smithy-fields">'+
    '<label>Weapon type<select data-smithy-family>'+categories.map(id=>option(id,categoryName(id),category)).join('')+'</select></label>'+templatePicker+
    '<label class="smithy-name">Weapon name<input type="text" data-smithy-name maxlength="32" autocomplete="off" value="'+escapeHTML(build.name||'')+'"></label>'+
    '<label class="smithy-part-search">Filter parts<input type="search" inputmode="search" data-smithy-part-filter value="'+escapeHTML(partSearch)+'" placeholder="Name or source" aria-label="Filter weapon parts"></label>'+fields+discoveryPanel+
@@ -177,11 +176,11 @@ function create(callbacks){
    if(callbacks.batch&&item.batchChoices?.length){
     actions+='<div class="smithy-batch"><label>Workshop order<select data-smithy-batch-kit>'+item.batchChoices.map(kit=>
      option(kit.id,kit.name+(kit.count>0?' · '+kit.count+' weapons':''))).join('')+'</select></label>'+actionButton('batch','Queue in workshop')+'</div>';
-   }
+   }else if(inTown&&item.batchHint)actions+='<small class="smithy-meta">'+escapeHTML(item.batchHint)+'</small>';
   }
   const salvage=canProcess?materialLabel(item.salvage):'';
   return '<article class="smithy-inventory-card" data-smithy-item="'+escapeHTML(item.id)+'" data-smithy-kind="'+
-   (item.equipped?'equipped':item.crafted?'forged':'stock')+'" data-smithy-studiable="'+(item.studiable?'true':'false')+'" data-smithy-search="'+escapeHTML([item.name,item.weapon?.name,item.studyName,item.id].join(' ').toLowerCase())+'">'+
+   (item.equipped?'equipped':item.crafted?'forged':'stock')+'" data-smithy-crafted="'+String(!!item.crafted)+'" data-smithy-studiable="'+(item.studiable?'true':'false')+'" data-smithy-search="'+escapeHTML([item.name,item.weapon?.name,item.studyName,item.id].join(' ').toLowerCase())+'">'+
    '<h4 tabindex="-1">'+escapeHTML(item.crafted?weaponName(item.weapon):item.name)+'</h4><small class="smithy-meta">'+escapeHTML(tag)+
    (item.equipped&&tag!=='Equipped'?' · Equipped':'')+(item.craftsmanship?' · '+escapeHTML(craftsmanshipLabel(item.craftsmanship)):'')+'</small>'+
    (item.meleeComparison?'':stats(item.weapon))+
@@ -194,7 +193,7 @@ function create(callbacks){
   workshop.innerHTML=(forgeSelected?'':'<div class="smithy-modes"><button type="button" class="btn" data-smithy-mode="forge">↩ Back to forge</button></div>')+
    '<p class="smithy-live" role="status">'+escapeHTML(updatedMessage)+'</p>'+
    (forgeSelected?renderBuilder():renderGear());
-  if(forgeSelected)renderQuote();
+  if(forgeSelected)renderQuote();else applyGearFilters();
   if(focusId!=null){
    const card=[...workshop.querySelectorAll('[data-smithy-item]')].find(item=>item.dataset.smithyItem===String(focusId));
    card?.querySelector('h4')?.focus();
@@ -202,21 +201,26 @@ function create(callbacks){
  }
  function renderGear(){
   const items=callbacks.inventory(siteId);
-  const filters=[['all','All'],['forged','Forged'],['stock','Market gear'],['equipped','Equipped'],['study','Can study']];
+  const filters=[['all','All'],['forged','Forged'],['stock','Carried'],['equipped','Equipped'],['study','Can study']];
   const controls='<div class="smithy-gear-tools"><label>Find gear<input type="search" inputmode="search" data-smithy-search value="'+escapeHTML(gearSearch)+'" placeholder="Name or type" aria-label="Search gear"></label>'+
    '<div class="smithy-filter-row" role="group" aria-label="Filter smithy inventory">'+filters.map(([id,label])=>
     '<button type="button" class="smithy-choice'+(gearFilter===id?' selected':'')+'" data-smithy-filter="'+id+'" aria-pressed="'+(gearFilter===id?'true':'false')+'">'+label+'</button>').join('')+'</div></div>';
   return items.length?'<section class="smithy-arsenal" aria-label="Gear available at the smithy">'+controls+'<div class="smithy-items">'+
-   items.map(item=>renderItem(item,true)).join('')+'</div></section>':
+   items.map(item=>renderItem(item,true)).join('')+'</div><p data-smithy-no-matches hidden>No gear matches this filter.</p></section>':
    '<p>No gear to manage. Forge a weapon or bring spare equipment.</p>';
  }
  function applyGearFilters(){
   const search=gearSearch.trim().toLowerCase();
+  let matches=0;
   for(const card of workshop.querySelectorAll('[data-smithy-item]')){
    const type=card.dataset.smithyKind,kindMatch=gearFilter==='all'||
-    (gearFilter==='study'?card.dataset.smithyStudiable==='true':type===gearFilter);
+    (gearFilter==='study'?card.dataset.smithyStudiable==='true':
+     gearFilter==='forged'?card.dataset.smithyCrafted==='true':type===gearFilter);
    card.hidden=!kindMatch||!!search&&!card.dataset.smithySearch.includes(search);
+   if(!card.hidden)matches++;
   }
+  const empty=workshop.querySelector('[data-smithy-no-matches]');
+  if(empty)empty.hidden=matches!==0;
  }
  function filterPatterns(value){
   const search=String(value||'').trim().toLowerCase();
@@ -264,10 +268,11 @@ function create(callbacks){
   }else if(!field.hasAttribute('data-smithy-name'))updateBuilder(field);
  });
  workshop.addEventListener('click',event=>{
-  const control=event.target.closest('[data-smithy-mode],[data-smithy-craft],[data-smithy-gear],[data-smithy-finish],[data-smithy-template],[data-smithy-learn],[data-smithy-filter],[data-smithy-batch]');
+  const control=event.target.closest('[data-smithy-mode],[data-smithy-craft],[data-smithy-gear],[data-smithy-finish],[data-smithy-template],[data-smithy-learn],[data-smithy-filter]');
   if(!control||control.disabled)return;
   if(control.dataset.smithyMode){
    mode=control.dataset.smithyMode;pending=null;updatedMessage='';refreshWorkshop();
+   const panel=workshop.closest('.town-panel');if(panel)panel.scrollTop=0;
    workshop.querySelector(mode==='forge'?'[data-smithy-family]':'[data-smithy-mode="forge"]')?.focus({preventScroll:true});
    return;
   }
@@ -307,7 +312,7 @@ function create(callbacks){
   if(control.dataset.smithyCraft){
    const id=callbacks.craft(siteId,draft(),control.dataset.smithyCraft);
    if(!id){renderQuote();return}
-   mode='gear';updatedMessage='Weapon forged.';refreshWorkshop(id);
+   mode='gear';gearFilter='forged';gearSearch='';updatedMessage='Weapon forged.';refreshWorkshop(id);
    return;
   }
   const card=control.closest('[data-smithy-item]'),id=card?.dataset.smithyItem,action=control.dataset.smithyGear;

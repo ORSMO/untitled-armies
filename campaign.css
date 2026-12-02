@@ -245,7 +245,7 @@
 /* V4.8: an immersive town hub with distinct, thumb-friendly destinations. */
 #screenTown .town-modal{
  width:min(980px,100%);max-width:980px;max-height:min(92dvh,900px);height:min(790px,92dvh);
- display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);
+ display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);
  gap:10px;overflow:hidden;padding:18px;
  border-color:#c7aa70;
  background:radial-gradient(ellipse at 50% -20%,#48503a 0,#29382c 38%,#14251f 82%);
@@ -257,11 +257,10 @@
 }
 #screenTown .town-heading h2{font:700 clamp(22px,3vw,32px) Georgia,serif;letter-spacing:.015em;color:#f2e0b6;text-shadow:0 2px 14px #e5c47538}
 #screenTown .town-heading .smallcaps{color:#dec38a;letter-spacing:.16em}
+#screenTown .town-title-block{min-width:0}
 #screenTown .town-heading .btn{min-height:44px;white-space:nowrap}
 #screenTown #townDescription{
- grid-column:auto;grid-row:auto;max-width:78ch;margin:0;padding:8px 11px;
- border-left:2px solid #bb9a5e;border-radius:0 7px 7px 0;
- background:linear-gradient(90deg,#d1b57512,transparent);color:#cfdbc6;
+ max-width:78ch;margin:3px 0 0;color:#cfdbc6;
 }
 #screenTown .town-nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:2px 0}
 #screenTown .town-nav [data-town-view]{
@@ -365,12 +364,12 @@
 #screenTown:not(.hidden)~.mobile-timebar{display:none!important}
 
 @media(orientation:landscape) and (max-width:1024px){
- #screenTown .town-modal{width:100%;max-width:960px;height:calc(100dvh - 10px);max-height:calc(100dvh - 10px);grid-template-rows:auto auto auto minmax(0,1fr);gap:5px;padding:8px;border-radius:10px}
+ #screenTown .town-modal{width:100%;max-width:960px;height:calc(100dvh - 10px);max-height:calc(100dvh - 10px);gap:4px;padding:6px;border-radius:10px}
  #screenTown .town-heading{padding-bottom:5px;gap:8px}
  #screenTown .town-heading h2{font-size:clamp(18px,4.8vh,24px);margin:2px 0 0}
  #screenTown .town-heading .smallcaps{font-size:8px}
  #screenTown .town-heading .btn{min-height:44px;padding:6px 9px;font-size:10px}
- #screenTown #townDescription{max-width:none;padding:5px 8px;font-size:9px!important;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+ #screenTown #townDescription{max-width:none;font-size:10px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  #screenTown .town-nav{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:0}
  #screenTown .town-nav [data-town-view]{min-height:44px;padding:5px 3px;font-size:9px}
  #screenTown .town-content{min-height:0}
@@ -385,7 +384,7 @@
  #screenTown #townShop .shop-item{min-height:48px;padding:5px;gap:6px}
  #screenTown #townShop .shop-item b{font-size:10px}
  #screenTown #townShop .shop-item small{font-size:8px}
- #screenTown #townShop .shop-item .btn{min-height:38px;padding:5px 7px;font-size:9px}
+ #screenTown #townShop .shop-item .btn{min-height:44px;padding:5px 7px;font-size:10px}
  #screenTown .town-service-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:7px 0 8px}
  #screenTown .town-service-stat{padding:6px}
  #screenTown .town-service-stat b{font-size:11px}
@@ -639,8 +638,6 @@
  .party-management-layout:has(#partyPrisoners:not([hidden])),.town-garrison-layout:has(#townPrisoners:not([hidden])){
   grid-template-columns:minmax(0,1.42fr) minmax(0,1fr)
  }
- .town-market-layout:has(#townWorkshop:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1.42fr)}
- #screenTown .town-market-layout:has(#townWorkshop:not([hidden])) #townShop{grid-template-columns:1fr;margin-top:0}
 }
 @media(max-width:649px){
  .party-management-layout>#partyPrisoners,.town-garrison-layout>#townPrisoners{grid-row:1}
@@ -739,6 +736,45 @@
 .smithy-melee-details summary{display:flex;align-items:center;min-height:44px;color:#eddfb4;cursor:pointer;font-size:11px}
 .smithy-melee-details summary::before{content:'▸';margin-right:5px}
 .smithy-melee-details[open] summary::before{content:'▾'}
+
+.sidebar-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:8px}
+.sidebar .sidebar-actions .btn{min-height:44px;margin:0;padding:4px;text-align:center;line-height:1.2}
+.menu-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.menu-box .menu-tools .btn{display:flex;align-items:center;margin:0;min-height:44px;padding:6px 8px;text-decoration:none}
+.panel-heading{position:sticky;z-index:2;top:0;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;padding:0 0 5px;border-bottom:1px solid #536a54;background:#203429}
+.modal .panel-heading h2{margin:0}
+.panel-heading .close{float:none;flex:none;min-width:44px;min-height:44px}
+.map-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
+.modal .map-settings .switch{display:flex;margin:0;min-height:44px;gap:6px;padding:5px 0}
+.map-settings input{width:18px!important;height:18px;flex:none}
+#screenOptions .modal-actions{margin-top:8px}
+#screenOptions .modal-actions .btn{min-height:44px}
+body:has(.overlay:not(.hidden)) .mobile-timebar{display:none!important}
+.market-switch{position:sticky;z-index:2;top:0;display:flex;gap:4px;padding:0 0 5px;background:#172b22}
+.market-switch .btn{min-height:44px;padding:5px 10px}
+.market-switch .btn[aria-pressed="true"]{border-color:#e7cb86;background:#715b38;color:#fff4d6}
+.market-switch [hidden],#screenTown #townShop[hidden],#townShop[data-kind="supplies"] [data-shop-kind="gear"],#townShop[data-kind="gear"] [data-shop-kind="supplies"]{display:none!important}
+#screenTown #townShop{margin-top:0}
+.market-gear-details summary{display:flex;min-height:44px;align-items:center;cursor:pointer;color:#ecd9a9;font-size:11px}
+.market-gear-details summary::before{content:'▸';margin-right:4px}
+.market-gear-details[open] summary::before{content:'▾'}
+#screenTown #townContracts .btn{min-height:44px}
+.town-smithy>.smithy-modes{position:sticky;z-index:2;top:0;padding:0 0 5px;background:#172b22}
+.smithy-quote-actions .btn{min-width:44px}
+.smithy-quote-actions [data-smithy-mode]{margin-inline-start:auto}
+.smithy-inventory-card[hidden]{display:none}
+@media(orientation:landscape) and (max-width:560px){
+ .smithy-layout{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .smithy-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+@media(orientation:landscape) and (max-height:430px){
+ .menu-box>h2,.menu-box>p{display:none}
+ .menu-box>#menuNew,.menu-box>#menuContinue{min-height:44px;margin:0 0 4px;padding:6px 8px}
+ .menu-box .menu-tools .btn{font-size:11px}
+ .menu-box .menu-foot{margin:4px 0 0}
+ .modal .panel-heading h2{font-size:21px}
+}
 @media(max-width:540px){
  .smithy-gear-tools{grid-template-columns:1fr}
  .smithy-filter-row{padding-bottom:2px}
