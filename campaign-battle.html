@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0e1816">
-<title>Untitled Armies — Battle · V4.31</title>
+<title>Untitled Armies — Battle · V4.32</title>
 <style>
 :root{color-scheme:dark;--paper:#ecf5e6;--muted:#97aaa1;--accent:#8fecbe;--card:#182725;--edge:#365247}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0c1514;color:var(--paper);font:500 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
@@ -201,7 +201,7 @@ body.campaign-battle #campaignBattleBanner{
 }
 #campaignBattleBanner button,.campaignReturn{
  background:#8e7348;color:#fff6dc;border:1px solid #ecd399;border-radius:7px;
- min-height:44px;padding:6px 10px;font:bold 12px system-ui;cursor:pointer;touch-action:manipulation
+ min-height:44px;min-width:44px;padding:6px 10px;font:bold 12px system-ui;cursor:pointer;touch-action:manipulation
 }
 #campaignBattleBanner button:hover,.campaignReturn:hover{background:#af8f57}
 .campaign-battle-speed{display:flex;flex:none;gap:3px}
@@ -222,6 +222,7 @@ body.campaign-battle #campaignBattleReturn{display:inline-block!important}
 body.campaign-battle.battle-finished #campaignBattleBanner,
 body.campaign-battle.battle-finished .rail,
 body.campaign-battle.campaign-orders-open .rail,
+body.campaign-battle.formation-placement-active .rail,
 body.campaign-battle.battle-finished #campaignArmyOrders{display:none!important}
 body.campaign-battle .rail{
  top:5px;bottom:auto;width:auto;flex-direction:row;justify-content:flex-start;gap:6px;padding:0 5px;
@@ -238,7 +239,7 @@ body.campaign-battle .formation-menu{
 }
 body.campaign-battle .formation-menu.is-hidden{display:none}
 body.campaign-battle .formation-menu .formation-option{
- position:static;height:auto;min-height:40px;border-radius:6px
+ position:static;height:auto;min-height:44px;border-radius:6px
 }
 #campaignTouchControls{display:none;position:absolute;z-index:3;bottom:8px;left:8px;right:8px;pointer-events:none;justify-content:space-between;align-items:end}
 #campaignTouchControls button{pointer-events:auto;touch-action:none;user-select:none;background:#1a3529e8;color:#f8e3b2;border:1px solid #b6a572;border-radius:11px;padding:7px;font-size:14px;font-weight:800;min-height:44px;min-width:44px}
@@ -268,20 +269,23 @@ body.campaign-battle .campaign-manual-button[aria-pressed="true"]{background:#31
 body.campaign-battle #campaignArmyOrdersToggle[aria-expanded="true"]{background:#315e49;border-color:#b9e7a4}
 body.campaign-battle .campaign-army-orders{position:absolute;z-index:4;top:6px;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 12px));max-height:calc(100% - 12px);overflow:auto;overscroll-behavior:contain;padding:8px;border:1px solid #b6a572;border-radius:12px;background:#0d201af5;box-shadow:0 8px 30px #000a}
 body.campaign-battle .campaign-army-orders[hidden],body:not(.campaign-battle) .campaign-army-orders{display:none}
-body.campaign-battle .campaign-order-row{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:7px 0}
-body.campaign-battle .campaign-order-row button{min-height:44px;border:1px solid #627d68;border-radius:8px;padding:6px 9px;background:#20392c;color:#edf5db;font-weight:750;touch-action:manipulation}
+body.campaign-battle .campaign-order-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin:4px 0}
+body.campaign-battle .campaign-order-row button{min-height:44px;border:1px solid #627d68;border-radius:8px;padding:4px 5px;background:#20392c;color:#edf5db;font-weight:750;touch-action:manipulation}
 body.campaign-battle .campaign-order-row button[aria-pressed="true"]{border-color:#e7cb86;background:#665334;color:#fff1ca}
 body.campaign-battle .campaign-order-status{text-align:center;color:#bacbb7;font-size:11px;margin:5px}
 .campaign-formation-choice{display:flex;align-items:center;justify-content:center;gap:8px;color:#f0e5c5;font-size:12px}
-.campaign-formation-choice select{min-height:40px;background:#20392d;color:#fff1ca;border:1px solid #879a79;border-radius:7px;padding:5px 8px}
-.campaign-directives{margin-top:7px;color:#e6d8b5;font-size:12px}
-.campaign-directives summary{min-height:36px;display:flex;align-items:center;cursor:pointer}
+.campaign-formation-choice select{min-height:44px;background:#20392d;color:#fff1ca;border:1px solid #879a79;border-radius:7px;padding:5px 8px;font-size:16px}
+.campaign-directives{margin-top:4px;color:#e6d8b5;font-size:12px}
+.campaign-directives summary{min-height:44px;padding:13px 8px;cursor:pointer}
 .campaign-directives>div{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .campaign-directives label{flex-wrap:wrap}
-.campaign-result-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.campaign-result-actions{display:flex;flex:none;flex-wrap:wrap;justify-content:center;gap:6px}
 #campaignBattleBanner button:disabled,#campaignTouchControls button:disabled,.campaign-order-row button:disabled{opacity:.45;cursor:default}
-body.campaign-battle.campaign-manual:not(.battle-finished):not(.campaign-orders-open) #campaignTouchControls{display:flex}
-body.campaign-battle .battle-outcome{position:absolute;max-height:calc(100% - 12px);overflow:auto;overscroll-behavior:contain}
+body.campaign-battle.campaign-manual:not(.battle-finished):not(.campaign-orders-open):not(.formation-placement-active) #campaignTouchControls{display:flex}
+body.campaign-battle .battle-outcome{position:absolute;max-height:calc(100% - 12px);overflow:hidden}
+body.campaign-battle .battle-outcome h2{flex:none}
+body.campaign-battle .battle-outcome-content{display:grid;gap:8px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+body.campaign-battle .battle-outcome-content:focus-visible{outline:2px solid #f4d499;outline-offset:-2px}
 body.campaign-battle .battle-outcome button{flex:none;min-height:44px}
 body.campaign-battle .battle-outcome .tally{overflow-wrap:anywhere}
 #rotateNotice{z-index:1000}
@@ -312,11 +316,11 @@ body.deployment-active #campaignBattleExit,
 body.deployment-active #campaignArmyOrders,
 body.deployment-active #campaignTouchControls,
 body.deployment-active .rail{display:none!important}
-.deployment-panel,.deployment-placement{
+.deployment-panel,.battlefield-placement{
  position:absolute;z-index:5;right:6px;top:6px;border:1px solid #a28d5e;border-radius:10px;
  background:#10251ff5;color:#edf1dc;box-shadow:0 8px 28px #0008
 }
-.deployment-panel[hidden],.deployment-placement[hidden],.deployment-edit[hidden]{display:none}
+.deployment-panel[hidden],.battlefield-placement[hidden],.deployment-edit[hidden]{display:none}
 .deployment-panel{
  bottom:6px;width:min(396px,64%);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:5px;padding:7px
 }
@@ -326,13 +330,13 @@ body.deployment-active .rail{display:none!important}
 .deployment-totals span{border:1px solid #4d6856;border-radius:5px;background:#1d362a;padding:3px 5px;color:#e9ecdb;font-size:10px;font-weight:700;white-space:nowrap}
 .deployment-content{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .deployment-edit{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:end;gap:4px 6px}
-.deployment-panel button,.deployment-panel input,.deployment-panel select,.deployment-placement button{
+.deployment-panel button,.deployment-panel input,.deployment-panel select,.battlefield-placement button{
  min-height:44px;padding:5px 6px;font:700 12px/1.2 system-ui;border:1px solid #63816a;border-radius:7px;
  background:#203b30;color:#f0efdb;touch-action:manipulation
 }
-.deployment-panel button,.deployment-placement button{cursor:pointer}
+.deployment-panel button,.battlefield-placement button{cursor:pointer}
 .deployment-panel button:disabled{cursor:default;opacity:.5}
-.deployment-panel button:focus-visible,.deployment-panel input:focus-visible,.deployment-panel select:focus-visible,.deployment-placement button:focus-visible{
+.deployment-panel button:focus-visible,.deployment-panel input:focus-visible,.deployment-panel select:focus-visible,.battlefield-placement button:focus-visible{
  outline:2px solid #f4d499;outline-offset:-3px
 }
 .deployment-field{display:grid;gap:2px;color:#c6d7c1;font:700 10px/1.2 system-ui;min-width:0}
@@ -345,14 +349,15 @@ body.deployment-active .rail{display:none!important}
 .deployment-status:empty{display:none}
 .deployment-footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);gap:4px}
 .deployment-footer .deployment-start{background:#b9985d;border-color:#f2d499;color:#172b20}
-.deployment-placement{display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 12px);padding:5px}
-.deployment-placement p{max-width:34ch;margin:0;font-size:11px;line-height:1.35;color:#f3e5c6}
-.deployment-placement button{flex:none}
+.battlefield-placement{display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 12px);padding:5px}
+.battlefield-placement p{max-width:34ch;margin:0;font-size:11px;line-height:1.35;color:#f3e5c6}
+.battlefield-placement button{flex:none;min-width:44px}
 @media(max-width:650px){
  .deployment-panel{width:min(390px,76%)}
  .deployment-header h2{font-size:16px}
 }
 @media(max-width:450px){
+ body.campaign-battle .campaign-order-row{grid-template-columns:repeat(3,minmax(0,1fr))}
  .deployment-panel{width:min(390px,calc(100% - 12px))}
 }
 </style>
@@ -419,7 +424,7 @@ body.deployment-active .rail{display:none!important}
         <button id="deploymentBegin" class="deployment-start" type="button">Start battle</button>
       </footer>
     </section>
-    <div class="deployment-placement" id="deploymentPlacement" hidden>
+    <div class="battlefield-placement" id="deploymentPlacement" hidden>
       <p id="deploymentPlacementHint" role="status"></p>
       <button id="deploymentCancelPlace" type="button">Cancel placement</button>
     </div>
@@ -681,10 +686,16 @@ body.deployment-active .rail{display:none!important}
   </div>
  </details>
 </section>
+<div class="battlefield-placement" id="campaignPlacement" hidden>
+ <p role="status">Tap the battlefield to place your formation.</p>
+ <button type="button" id="campaignPlacementCancel">Cancel</button>
+</div>
 <section id="battleOutcome" class="battle-outcome is-hidden" role="dialog" aria-modal="true" aria-live="polite" aria-labelledby="battleOutcomeTitle">
   <h2 id="battleOutcomeTitle">Battle concluded</h2>
-  <p id="battleOutcomeReason">Both armies have finished fighting.</p>
-  <div class="tally"><div><strong>🟢 Friendly army</strong><p id="battleOutcomeFriend"></p></div><div><strong>🔴 Enemy army</strong><p id="battleOutcomeFoe"></p></div></div>
+  <div class="battle-outcome-content" role="region" aria-label="Battle summary" tabindex="0">
+   <p id="battleOutcomeReason">Both armies have finished fighting.</p>
+   <div class="tally"><div><strong>🟢 Friendly army</strong><p id="battleOutcomeFriend"></p></div><div><strong>🔴 Enemy army</strong><p id="battleOutcomeFoe"></p></div></div>
+  </div>
   <button type="button" id="battleOutcomeRestart">↻ Fight another battle</button>
   <div class="campaign-result-actions">
    <button type="button" id="campaignBattleReturn" class="campaignReturn">⮐ Return to Campaign</button>
@@ -712,7 +723,7 @@ body.deployment-active .rail{display:none!important}
 </div>
 </div>
 <script src="campaign-armory.js?v=4.22"></script>
-<script src="battle-forge.js?v=4.31"></script>
+<script src="battle-forge.js?v=4.32"></script>
 <script src="campaign-bandit-profiles.js?v=4.22"></script>
 <script src="battle-navigation.js?v=4.10.2"></script>
 <script src="battle-terrain.js?v=4.27"></script>
@@ -720,9 +731,9 @@ body.deployment-active .rail{display:none!important}
 <script src="battle-terrain-art.js?v=4.27"></script>
 <script src="battle-terrain-routing.js?v=4.27"></script>
 <script src="battle-tactics.js?v=4.28"></script>
-<script src="character-stats.js?v=4.31"></script>
-<script src="character-perks.js?v=4.31"></script>
-<script src="melee-weapon-stats.js?v=4.31"></script>
+<script src="character-stats.js?v=4.32"></script>
+<script src="character-perks.js?v=4.32"></script>
+<script src="melee-weapon-stats.js?v=4.32"></script>
 <script src="battle-deployment-ui.js?v=4.12" defer></script>
 <script>
 (()=>{
@@ -844,7 +855,7 @@ if(!campaignMode){window.location.replace('index.html');return}
 if(!practiceMode)try{
  const result=JSON.parse(localStorage.getItem(battleResultKey)||'null');
  if(result?.sessionId===campaignSession.sessionId){
-  window.location.replace('index.html?battleReturn=1&v=4.31');return;
+  window.location.replace('index.html?battleReturn=1&v=4.32');return;
  }
 }catch(e){}
 let campaignReported=false,campaignControlMode='auto',heroPointer=null;
@@ -1400,7 +1411,7 @@ function campaignReturn(){
  if(deployment.active){cancelDeployment();return}
  if(practiceMode){window.location.href='battle-practice.html?'+battleParams.toString();return}
  campaignRecord(battleOutcome);
- if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.31';
+ if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.32';
 }
 let realisticBattle=false,battleOutcome=null;
  let battleCollapseSince={friend:null,foe:null};
@@ -1863,6 +1874,7 @@ function focusArmy(){
  if(battleOutcome){
   if(campaignMode){
    setCampaignOrdersOpen(false);
+   if(formationDestination)cancelFormationPlacement();
    clearHeroInput();
    document.querySelector('#campaignBattleReturn').focus({preventScroll:true});
   }
@@ -1923,7 +1935,7 @@ document.querySelector('#terrainPreset').addEventListener('change',e=>{
 });
 function populate(){
  setTerrain(terrainPreset);
- campaignMarches.clear();campaignFormations.clear();formationDestination=null;
+ campaignMarches.clear();campaignFormations.clear();formationDestination=null;setFormationPlacementPrompt(false);
   t=0;battleOutcome=null;battleCollapseSince={friend:null,foe:null};heroPractice={};heroMountedDistance=0;refreshBattleRulesUI();
   nextId=0;nextSwingId=1;nextEngagementPlan=0;formationType='block';enemyFormationType='block';enemyCommand='auto';enemyMovePending=false;setFormationMenu(false);
   const a=home('friend'),b=home('foe');
@@ -2782,7 +2794,7 @@ function cancelDeployment(){
   updateDeploymentNotice('Could not return to the encounter. Check browser storage and try again.');
   return false;
  }
- window.location.href='index.html?battleReturn=1&v=4.31';
+ window.location.href='index.html?battleReturn=1&v=4.32';
  return true;
 }
 function assignNearbyFormationSlots(slots,center,shape){
@@ -5362,7 +5374,7 @@ function armFormationPlacement(quick=false){
  setCampaignOrdersOpen(false);setFormationMenu(false);clearHeroInput();
  formationDestination={group:selectedGroup,quick};
  if(quick)selected=true;
- showBattleMessage('Tap the battlefield to place the formation.');
+ setFormationPlacementPrompt(true);
  updateUI();
 }
 function issueCampaignOrder(order){
@@ -5390,6 +5402,7 @@ for(const button of armyOrderButtons)button.addEventListener('click',()=>{
  if(campaignOrdersOpen)issueCampaignOrder(button.dataset.campaignOrder);
 });
 document.querySelector('#campaignControlToggle').addEventListener('click',()=>{
+ if(formationDestination)cancelFormationPlacement();
  setCampaignOrdersOpen(false);
  setBattlefieldOverview(false);
  setCampaignControlMode(campaignControlMode==='auto'?'manual':'auto');
@@ -5397,7 +5410,7 @@ document.querySelector('#campaignControlToggle').addEventListener('click',()=>{
 document.querySelector('#campaignThrowRock').addEventListener('click',throwCampaignRock);
 const movementKeys={arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d'};
 window.addEventListener('keydown',e=>{
- if(e.key==='Escape'&&formationDestination){cancelFormationPlacement();return}
+ if(e.key==='Escape'&&formationDestination){dismissFormationPlacement();return}
  if(e.key==='Escape'&&!ui.formationMenu.classList.contains('is-hidden')){setFormationMenu(false);return}
  if(e.key==='Escape'&&campaignOrdersOpen){
   setCampaignOrdersOpen(false);armyToggle.focus();return;
@@ -5422,12 +5435,22 @@ function trackHeroAim(e){
  const rect=canvas.getBoundingClientRect();
  heroPointer={x:e.clientX-rect.left,y:e.clientY-rect.top};
 }
+function setFormationPlacementPrompt(visible){
+ document.querySelector('#campaignPlacement').hidden=!visible;
+ document.body.classList.toggle('formation-placement-active',visible);
+}
 function cancelFormationPlacement(){
  const quick=formationDestination?.quick;
  formationDestination=null;
- showBattleMessage('');
+ setFormationPlacementPrompt(false);
  if(quick){selected=false;updateUI()}
 }
+function dismissFormationPlacement(){
+ const returnFocus=formationDestination?.quick?ui.select:armyToggle;
+ cancelFormationPlacement();
+ returnFocus.focus({preventScroll:true});
+}
+document.querySelector('#campaignPlacementCancel').addEventListener('click',dismissFormationPlacement);
 canvas.addEventListener('pointerdown',e=>{
  if(!formationDestination||battleOutcome||formationDestination.pointerId!==undefined||e.button!==0)return;
  formationDestination.pointerId=e.pointerId;

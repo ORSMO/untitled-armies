@@ -18,6 +18,7 @@ let state=null,selected=null,selectedFaction=6,modalStack=[],focus=true,camera={
 const mapPointers=new Map();
 const shownSettlementLabels=new Set();
 let mapPinch=null;
+let townMarketView='supplies';
 const TOWN_ENTRY_RANGE=155,LANDMARK_RANGE=145,PARTY_ENCOUNTER_RANGE=155,ESCORT_GAP=68;
 const PILOT_HOUSE=12;
 const partyLeaders=new WeakMap();
@@ -247,7 +248,9 @@ function showScreen(id){
 function openModal(id){
  const active=screens.find(s=>!$(s).classList.contains('hidden'))||null;
  if(active===id)return;
- modalStack.push(active);
+ const existing=modalStack.lastIndexOf(id);
+ if(existing>=0)modalStack.length=existing;
+ else modalStack.push(active);
  showScreen(id);
 }
 function closeModal(){
@@ -1592,6 +1595,7 @@ function renderCorridor(site){
 function showTown(id){
  const site=S[id];if(!site)return;const f=F[site.faction];
  const alreadyInside=state.currentTownId===id&&!$('screenTown').classList.contains('hidden');
+ if(!alreadyInside)townMarketView='supplies';
  const content=$('screenTown').querySelector('.town-content');
  const activePanel=content?.querySelector('[data-town-panel]:not([hidden])');
  const shop=$('townShop'),contracts=$('townContracts');
@@ -1656,19 +1660,20 @@ function showTown(id){
  const market=townMarket(id);
  $('townShop').innerHTML=renderMarketBow(site)+market.map(item=>{
   const it=ITEMS[item.id],owned=item.id==='food'?state.player.food:state.player.inventory[item.id]||0;
-  const resource=!!it.resource,quantity=resource?5:1,total=item.price*quantity;
+  const resource=!!it.resource,quantity=marketBuyQuantity(item,state.player.gold),total=item.price*quantity;
   const stockLabel=resource?item.stock+' / '+item.capacity+' in stock':item.stock+' in stock';
   const discount=(marketPrice(site,item.id,false)-item.price)*quantity;
   const priceEffect=discount?' · Persuasion '+signedAmount(-discount)+' denars':'';
-  const buyDisabled=resource?item.stock<quantity||state.player.gold<total:item.stock<1||state.player.gold<item.price;
-  const buyLabel=resource?'Buy 5 · '+total:item.id==='food'?'Buy provisions · '+item.price:'Buy · '+item.price;
+  const buyLabel=!item.stock?'Sold out':resource?'Buy '+(quantity||1)+' · '+(total||item.price):
+   item.id==='food'?'Buy provisions · '+item.price:'Buy · '+item.price;
   const sell=resource?'<button class="btn small secondary" data-sell-resource="'+item.id+'" '+(owned<1||item.stock>=item.capacity?'disabled':'')+'>Sell up to 5</button>':item.id==='food'?'<button class="btn small secondary" data-sell-food '+(owned<8||item.stock>=item.capacity?'disabled':'')+'>Sell 8 · '+marketSalePrice(site,'food')+'</button>':'';
   const itemDetail=it.slot?ITEM_SLOT_LABELS[it.slot]+' · '+owned+' owned':owned+(resource?' units owned':' owned');
   const favored=PLACE_ROLES.marketFactor(placeRoles,id,item.id,'sale')>1;
-  const gear=item.id==='bow'?showGearAdvice({itemId:item.id}):'';
-  return '<article class="shop-item'+(resource?' resource-item':'')+'"><span class="shop-icon">'+it.icon+'</span><span><b>'+esc(it.name)+'</b><small>'+esc(itemDetail)+' · '+stockLabel+esc(priceEffect)+(site.specialty===item.id?' · local specialty':favored?' · local demand':'')+'</small>'+gear+'</span><span class="shop-actions"><button class="btn small" data-buy-item="'+item.id+'" '+(buyDisabled?'disabled':'')+'>'+buyLabel+'</button>'+sell+'</span></article>'
+  const gear=item.id==='bow'?marketGearDetails(showGearAdvice({itemId:item.id})):'';
+  return '<article class="shop-item'+(resource?' resource-item':'')+'" data-shop-kind="'+(it.slot?'gear':'supplies')+'"><span class="shop-icon">'+it.icon+'</span><span><b>'+esc(it.name)+'</b><small>'+esc(itemDetail)+' · '+stockLabel+esc(priceEffect)+(site.specialty===item.id?' · local specialty':favored?' · local demand':'')+'</small>'+gear+'</span><span class="shop-actions"><button class="btn small" data-buy-item="'+item.id+'" '+(quantity?'':'disabled')+'>'+buyLabel+'</button>'+sell+'</span></article>'
  }).join('');
  $('townWorkshopNotice').textContent='';renderWorkshop(site);
+ setTownMarketView(townMarketView,false);
  $('townContracts').innerHTML=renderTownContracts(id);
  if(alreadyInside){for(const [element,position] of scrollPositions){if(element)element.scrollTop=position}}
  else{
@@ -1710,6 +1715,21 @@ function townMarket(id){
  return marketGoods(site).map(itemId=>({id:itemId,stock:market.stock[itemId]||0,capacity:market.capacity[itemId]||defaultMarketCapacity(itemId,site),price:marketPrice(site,itemId)}));
 }
 function workshopSite(site){return site?.type==='town'||site?.type==='capital'}
+function setTownMarketView(view,reset=true){
+ const buttons=[...$('townPanelMarket').querySelectorAll('[data-market-view]')];
+ const canWorkshop=workshopSite(S[state?.currentTownId]);
+ const selected=view==='workshop'&&!canWorkshop?'supplies':view;
+ if(!buttons.some(button=>button.dataset.marketView===selected))return;
+ townMarketView=selected;
+ for(const button of buttons){
+  button.hidden=button.dataset.marketView==='workshop'&&!canWorkshop;
+  button.setAttribute('aria-pressed',String(button.dataset.marketView===selected));
+ }
+ const shop=$('townShop');
+ shop.hidden=selected==='workshop';shop.dataset.kind=selected;
+ $('townWorkshop').hidden=selected!=='workshop';
+ if(reset)$('townPanelMarket').scrollTop=0;
+}
 function workshopPrices(site){
  return Object.fromEntries([...FORGE_MATERIALS,...WORKSHOP_ITEMS].map(id=>[id,marketPrice(site,id)]));
 }
@@ -1750,7 +1770,7 @@ function renderForgeBatch(workshop,site){
 }
 function renderWorkshop(site){
  const section=$('townWorkshop'),list=$('townWorkshopList'),eligible=workshopSite(site);
- section.hidden=!eligible;if(!eligible)return;
+ section.hidden=!eligible||townMarketView!=='workshop';if(!eligible)return;
  const p=state.player,workshop=state.workshops[site.id];
  if(!workshop){
   const cost=WORKSHOP_STAKE.gold+' denars, '+workshopMaterials(WORKSHOP_STAKE.materials);
@@ -1865,10 +1885,16 @@ function renderMarketBow(site){
  const offer=marketBowOffer(site);
  if(!offer)return '';
  const {weapon,price,discount,stock,requirement,bowComparison}=offer,canBuy=stock&&state.player.gold>=price;
- return '<article class="shop-item"><span class="shop-icon">🏹</span><span><b>'+esc(weapon.name)+'</b><small>'+
+ return '<article class="shop-item" data-shop-kind="gear"><span class="shop-icon">🏹</span><span><b>'+esc(weapon.name)+'</b><small>'+
   (stock?'1 in stock':'Restocks tomorrow')+(discount?' · Persuasion '+signedAmount(-discount)+' denars':'')+'</small>'+
-  CHAR_UI.renderGearRequirement(requirement)+CHAR_UI.renderBowComparison(bowComparison)+
+  marketGearDetails(CHAR_UI.renderGearRequirement(requirement)+CHAR_UI.renderBowComparison(bowComparison),requirement.eligible?'Compare bow':'Requirements and comparison')+
   '</span><button class="btn small" type="button" data-buy-market-bow'+(canBuy?'':' disabled')+'>Buy · '+price+'</button></article>';
+}
+function marketGearDetails(content,label='Compare bow'){
+ return '<details class="market-gear-details"><summary>'+label+'</summary>'+content+'</details>';
+}
+function marketBuyQuantity(item,gold){
+ return Math.min(ITEMS[item.id].resource?5:1,Math.floor(item.stock),Math.max(0,Math.floor(gold/item.price)));
 }
 function buyMarketBow(){
  const site=S[state?.currentTownId],p=state?.player;
@@ -1886,9 +1912,8 @@ function buyMarketBow(){
 function buyItem(id){
  const it=ITEMS[id],p=state?.player,site=S[state?.currentTownId];if(!it||!p||!site)return;
  const market=ensureMarket(site),item=townMarket(site.id).find(v=>v.id===id);if(!item||item.stock<1){notify('The local market is sold out.');return}
- const quantity=it.resource?5:1,unitPrice=item.price,total=unitPrice*quantity;
- if(it.resource&&item.stock<quantity){notify('The market needs more stock before it can sell a bundle of '+quantity+'.');return}
- if(p.gold<total){notify('Not enough denars.');return}
+ const quantity=marketBuyQuantity(item,p.gold),total=item.price*quantity;
+ if(!quantity){notify('Not enough denars.');return}
  p.gold-=total;market.stock[id]-=quantity;
  practiceHero('persuasion',7,true);
  if(state.workshops[site.id]&&WORKSHOP_ITEMS.includes(id))WORKSHOPS.recordPlayerPurchase(state.workshops,site.id,id,quantity);
@@ -1976,8 +2001,7 @@ function smithyOptions(build,siteId){
    unlockId:regional?.id,local:!!pattern&&patternHome(pattern)?.id===siteId,
    hint:regional?'Learn at '+pattern.sourceName+' or study recovered regional gear.':''};
  })]));
- return {templates:Object.entries(kit.baseWeapons).map(([id,template])=>({id,name:template.name})),parts,presets,
-  canTeach:smithyAvailable(siteId)&&presets.some(preset=>preset.local&&!preset.known)};
+ return {templates:Object.entries(kit.baseWeapons).map(([id,template])=>({id,name:template.name})),parts,presets};
 }
 function learnSmithyPattern(siteId,id){
  if(!smithyIsOpen(siteId))return false;
@@ -2095,7 +2119,7 @@ function queueSmithyBatch(siteId,id,kitId){
   workshop.forgeBatch=null;workshop.blockedReason=previousStatus;notify('Could not save your workshop order.');return false;
  }
  const message='Ordered '+choice.count+' weapons for '+choice.name+'.';
- log(message);notify(message);setTownView('market');renderWorkshop(S[siteId]);
+ log(message);notify(message);setTownView('market',true);setTownMarketView('workshop');renderWorkshop(S[siteId]);
  $('townWorkshopNotice').textContent=message;
  return true;
 }
@@ -2131,11 +2155,17 @@ function smithyInventory(siteId){
   const salvage=Object.fromEntries(FORGE_MATERIALS.filter(key=>weapon.cost[key]>=2).map(key=>[key,Math.floor(weapon.cost[key]/2)]));
   const cost=smithyQuote(build,siteId,true),unknown=recovered?unknownForgeParts(build)[0]:null;
   const workshop=available&&WORKSHOPS.get(state.workshops,siteId);
-  const batchChoices=build.version===2&&workshop&&!workshop.forgeBatch&&!unknownForgeParts(build).length?batchTroopChoices(build):[];
+  const canBatch=available&&build.version===2;
+  const hasUnknown=canBatch&&unknownForgeParts(build).length>0;
+  const batchChoices=canBatch&&workshop&&!workshop.forgeBatch&&!hasUnknown?batchTroopChoices(build):[];
+  const batchHint=!canBatch||batchChoices.length?'':hasUnknown?'Learn its parts to order copies.':
+   !workshopSite(S[siteId])?'Batch orders are available at town and capital workshops.':
+   !workshop?'Fund a workshop in the Market to order a batch.':
+   workshop.forgeBatch?'This workshop already has a batch in progress.':'No compatible soldiers need this weapon.';
   return {id,name:weapon.name,quantity:1,crafted:true,weapon,equipped,
    requirement:cost.requirement,bowComparison:equipped?null:cost.bowComparison,meleeComparison:equipped?null:cost.meleeComparison,
    craftsmanship:cost.craftsmanship,canEquip:!equipped&&cost.requirement.eligible,
-   studiable:!!unknown&&!equipped,studyName:unknown?.name,batchChoices,
+   studiable:!!unknown&&!equipped,studyName:unknown?.name,batchChoices,batchHint,
    sellPrice:Math.floor(cost.fullGold*.42),salvage,troopChoices:available&&!equipped&&build.version!==2?smithyTroopChoices(weapon.category):[]};
  });
  const stock=Object.entries(FORGE_GEAR_SALVAGE).filter(([id])=>p.inventory[id]>=1).map(([id,salvage])=>{
@@ -2487,7 +2517,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   try{localStorage.removeItem('ua-campaign-battle-session-v1')}catch(e){}
   notify('Browser storage is needed for campaign battles.');return;
  }
- window.location.href='campaign-battle.html?campaign=1&v=4.31'+(deploymentPlanner?'&deploy=1':'');
+ window.location.href='campaign-battle.html?campaign=1&v=4.32'+(deploymentPlanner?'&deploy=1':'');
 }
 function skirmish(id,deploymentPlanner=false){
  const party=state?.parties.find(p=>p.id===id&&p.active);
@@ -4051,6 +4081,8 @@ $('screenTown').addEventListener('click',e=>{
  if(handleWorkshopAction(e))return;
  const audience=e.target.closest('[data-town-noble-act]');
  if(audience){townNobleAction(audience.dataset.townNobleAct,audience.dataset.noblePerson);return}
+ const marketView=e.target.closest('[data-market-view]');
+ if(marketView){setTownMarketView(marketView.dataset.marketView);return}
  if(handleQuantityClick(e))return;
  const section=e.target.closest('button[data-town-section]');
  if(section){$(section.dataset.townSection)?.scrollIntoView({block:'start',behavior:'smooth'});return}
