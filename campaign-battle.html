@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0e1816">
-<title>Untitled Armies — Battle · V4.30</title>
+<title>Untitled Armies — Battle · V4.31</title>
 <style>
 :root{color-scheme:dark;--paper:#ecf5e6;--muted:#97aaa1;--accent:#8fecbe;--card:#182725;--edge:#365247}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0c1514;color:var(--paper);font:500 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
@@ -712,7 +712,7 @@ body.deployment-active .rail{display:none!important}
 </div>
 </div>
 <script src="campaign-armory.js?v=4.22"></script>
-<script src="battle-forge.js?v=4.22"></script>
+<script src="battle-forge.js?v=4.31"></script>
 <script src="campaign-bandit-profiles.js?v=4.22"></script>
 <script src="battle-navigation.js?v=4.10.2"></script>
 <script src="battle-terrain.js?v=4.27"></script>
@@ -720,8 +720,9 @@ body.deployment-active .rail{display:none!important}
 <script src="battle-terrain-art.js?v=4.27"></script>
 <script src="battle-terrain-routing.js?v=4.27"></script>
 <script src="battle-tactics.js?v=4.28"></script>
-<script src="character-stats.js?v=4.30"></script>
-<script src="character-perks.js?v=4.30"></script>
+<script src="character-stats.js?v=4.31"></script>
+<script src="character-perks.js?v=4.31"></script>
+<script src="melee-weapon-stats.js?v=4.31"></script>
 <script src="battle-deployment-ui.js?v=4.12" defer></script>
 <script>
 (()=>{
@@ -788,6 +789,7 @@ const cell=12,reach=cell*3; // Exactly three battlefield grid squares (36px) fro
 const battleSessionKey='ua-campaign-battle-session-v1',battleResultKey='ua-campaign-battle-result-v1';
 const battleParams=new URLSearchParams(window.location.search);
 const characterPerks=window.UACharacterPerks;
+const meleeRules=window.UAMeleeWeaponStats;
 const practiceMode=battleParams.get('practice')==='1';
 function practiceNumber(key,fallback,min,max){
  const value=battleParams.get(key);
@@ -800,8 +802,11 @@ function createPracticeSession(){
  const slotsByTier=[0,0,0];
  const bandit=kind==='bandit'?window.UACampaignBanditProfiles.get(battleParams.get('bandit')):null;
  const forge=window.UABattleForge,presetId=battleParams.get('forgePreset');
- const preset=forge?.presets?.some(item=>item.id===presetId)?forge.resolvePreset?.(presetId):null;
- const heroWeapon=['sword','spear','axe','bow'].includes(preset?.baseWeapon)?preset:null;
+ const regional=forge?.regionalPatterns?.find(pattern=>pattern.id===presetId);
+ const preset=regional?forge.regionalFor?.(regional.factionId,regional.baseWeapon):
+  presetId?forge?.resolvePreset?.(presetId):null;
+ const usableHeroWeapon=key=>key==='bow'||meleeRules.isMeleeWeapon(key);
+ const heroWeapon=usableHeroWeapon(preset?.baseWeapon)?preset:null;
  return {
   playerName:'Practice commander',heroHealth:practiceNumber('health',100,1,100),
   heroProfile:window.UACharacterStats.createProfile(),
@@ -817,7 +822,7 @@ function createPracticeSession(){
   terrainKind:['grass','forest','hills','marsh','river','desert','mountain','mixed','woodedRidge'].includes(biome)?biome:'grass',
   mapSeed:practiceNumber('seed',0,0,49),playerMorale:65,level:1,
   heroWeapon,
-  equipment:{weapon:heroWeapon?.baseWeapon||(['sword','axe','spear','bow'].includes(weapon)?weapon:'sword'),armor:'paddedArmor',shield:'roundShield',quiver:'quiver'},
+  equipment:{weapon:heroWeapon?.baseWeapon||(usableHeroWeapon(weapon)?weapon:'sword'),armor:'paddedArmor',shield:'roundShield',quiver:'quiver'},
   inventory:{arrows:24}
  };
 }
@@ -839,7 +844,7 @@ if(!campaignMode){window.location.replace('index.html');return}
 if(!practiceMode)try{
  const result=JSON.parse(localStorage.getItem(battleResultKey)||'null');
  if(result?.sessionId===campaignSession.sessionId){
-  window.location.replace('index.html?battleReturn=1&v=4.30');return;
+  window.location.replace('index.html?battleReturn=1&v=4.31');return;
  }
 }catch(e){}
 let campaignReported=false,campaignControlMode='auto',heroPointer=null;
@@ -955,7 +960,8 @@ function armoryBattleKit(loadout){
    loadout.shield:null,
   horseArmor:mounted&&horseArmorProfiles[loadout.horseArmor]?.label?loadout.horseArmor:'none',
   stats:loadout.stats,
-  rangedStats:loadout.rangedStats
+  rangedStats:loadout.rangedStats,
+  meleeBuild:loadout.meleeBuild
  };
 }
 function campaignEquipment(slot,team){
@@ -978,7 +984,12 @@ function campaignEquipment(slot,team){
   }
  }
  const loadout=window.UAArmory?.getLoadout?.(slot.faction,slot.tier,undefined,slot.unitId);
- return armoryBattleKit(loadout)||legacyCampaignEquipment(slot.faction,slot.tier);
+ const kit=armoryBattleKit(loadout)||legacyCampaignEquipment(slot.faction,slot.tier);
+ if(team==='foe'&&!practiceMode&&campaignSession.kind==='patrol'&&slot.tier>0&&slot.slot%3===1){
+  const regional=window.UABattleForge?.regionalFor?.(slot.faction,kit.weapon);
+  if(regional?.build?.version===2&&regional.baseWeapon===kit.weapon)return {...kit,meleeBuild:regional.build};
+ }
+ return kit;
 }
 function setCampaignControlMode(mode){
  const next=mode==='manual'&&heroCanAct()?'manual':'auto';
@@ -1196,7 +1207,7 @@ function characterEffect(unit,key){
 function combatSkill(unit,key){
  const base=unit.skill||45,adjustment=characterEffect(unit,key);
  return key==='archery'&&adjustment?characterPerks.archerySkill(base,adjustment):
-  adjustment?clamp(base+adjustment*18,8,98):base;
+  meleeRules.meleeSkill(base,adjustment);
 }
 function recordHeroImpact(unit,attack){
  if(practiceMode||!unit.isPlayerHero)return;
@@ -1212,25 +1223,12 @@ function recordHeroRiding(unit,distance){
  if(practice)heroPractice.riding=practice;
 }
 function applyCampaignWeaponStats(unit,stats){
- const base=weaponProfiles[unit.weapon];
- const crafted=['shortsword','sword','greatsword','axe','spear','pike','lance'].includes(unit.weapon)&&
-  Number.isFinite(stats?.weaponReach)&&Number.isFinite(stats?.weaponWeight);
+ const forged=meleeRules.forgeProfile(unit.weapon,stats);
  // A forged sidearm changes melee only; a bow with that sidearm retains
  // its own draw speed and projectile damage.
- unit.weaponDamage=crafted?1:campaignStat(stats?.weaponDamage,1,.85,1.15);
- unit.weaponSpeed=crafted?1:campaignStat(stats?.weaponSpeed,1,.85,1.15);
- if(crafted){
-  unit.forgedWeapon={
-   archetype:unit.weapon,
-   profile:{
-    ...base,
-    reach:campaignStat(stats.weaponReach,base.reach,base.reach*.50,base.reach*1.75),
-    weight:campaignStat(stats.weaponWeight,base.weight,base.weight*.30,base.weight*2),
-    damageScale:campaignStat(stats.weaponDamage,1,.60,1.60),
-    handlingScale:campaignStat(stats.weaponSpeed,1,.55,1.60)
-   }
-  };
- }
+ unit.weaponDamage=forged?1:campaignStat(stats?.weaponDamage,1,.85,1.15);
+ unit.weaponSpeed=forged?1:campaignStat(stats?.weaponSpeed,1,.85,1.15);
+ unit.forgedWeapon=forged?{archetype:unit.weapon,profile:forged}:null;
 }
 function applyCampaignRangedStats(unit,stats){
  if(!['bow','horsebow'].includes(unit.ranged)||!stats)return;
@@ -1256,7 +1254,9 @@ function applyCampaignRangedStats(unit,stats){
 function carriedBattleGear(unit){
  const items=[];
  const weapon=rangedOrder.includes(unit.ranged)?unit.ranged:unit.weapon;
- if(weaponOrder.includes(weapon)||rangedOrder.includes(weapon))items.push({kind:'weapon',id:weapon});
+ if(weaponOrder.includes(weapon)||rangedOrder.includes(weapon))items.push({
+  kind:'weapon',id:weapon,...(weapon===unit.weapon&&unit.meleeBuild?{meleeBuild:unit.meleeBuild}:{})
+ });
  if(unit.armor!=='naked'&&armorOrder.includes(unit.armor))items.push({kind:'armor',id:unit.armor});
  if(shieldOrder.includes(unit.shield))items.push({kind:'shield',id:unit.shield});
  return items;
@@ -1266,9 +1266,13 @@ function recoveredEnemyGear(winner){
  const defeated=members('foe').filter(unit=>unit.dead||unit.surrendered);
  const priority=unit=>rnd((unit.id+1)*93+campaignSession.partyId*5);
  defeated.sort((a,b)=>priority(a)-priority(b));
+ const kits=defeated.map(unit=>unit.battleLootKit||carriedBattleGear(unit));
+ if(campaignSession.kind==='patrol'){
+  const regional=kits.findIndex(kit=>kit.some(item=>item.kind==='weapon'&&item.meleeBuild?.patternId));
+  if(regional>0)kits.unshift(kits.splice(regional,1)[0]);
+ }
  const recovered=[];
- for(const unit of defeated){
-  const carried=unit.battleLootKit||carriedBattleGear(unit);
+ for(const carried of kits){
   const preferred=['weapon','armor','shield'][recovered.length];
   const item=carried.find(entry=>entry.kind===preferred)||carried[0];
   if(item)recovered.push({...item,quantity:1});
@@ -1277,7 +1281,7 @@ function recoveredEnemyGear(winner){
  return recovered;
 }
 function campaignDeploy(s,slot,team,kit){
- const {stats,rangedStats,...equipment}=kit;
+ const {stats,rangedStats,meleeBuild,...equipment}=kit;
  Object.assign(s,equipment);
  s.campaignSource=slot.groupIndex;
  s.campaignSlot=slot.slot;
@@ -1292,7 +1296,9 @@ function campaignDeploy(s,slot,team,kit){
  s.speed=campaignStat(stats?.speed,s.speed,32,78);
  s.stamina=s.maxStamina=campaignStat(stats?.stamina,100,70,120);
  if(installBattleProfile(s,slot.profile))s.disc=clamp(s.disc+characterEffect(s,'tactics')*6,15,98);
- applyCampaignWeaponStats(s,stats);
+ const source=meleeRules.trustedWeapon(meleeBuild,s.weapon);
+ s.meleeBuild=source?.build||null;
+ applyCampaignWeaponStats(s,source?{...stats,...source.stats}:stats);
  applyCampaignRangedStats(s,rangedStats);
  if(team==='foe'&&!practiceMode)s.battleLootKit=carriedBattleGear(s);
  if(team==='friend'){
@@ -1394,7 +1400,7 @@ function campaignReturn(){
  if(deployment.active){cancelDeployment();return}
  if(practiceMode){window.location.href='battle-practice.html?'+battleParams.toString();return}
  campaignRecord(battleOutcome);
- if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.30';
+ if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.31';
 }
 let realisticBattle=false,battleOutcome=null;
  let battleCollapseSince={friend:null,foe:null};
@@ -1469,10 +1475,7 @@ let realisticBattle=false,battleOutcome=null;
  }
  // Two attack styles share the same three-cell range. Heavy hits cost more
  // stamina, deal two damage, and have longer recovery than quick light hits.
- const attackStyles={
-  light:{cost:10,damage:1,cooldown:.68,stress:8,effect:.20},
-  heavy:{cost:29,damage:2,cooldown:1.36,stress:18,effect:.34}
- };
+ const attackStyles=meleeRules.attackStyles;
  // Six independent protection stats per armor: flat + percent for each channel.
  const armorProfiles={
   naked:{label:'Unarmored',color:'#f0d0ac',slash:{flat:0,pct:0},piercing:{flat:0,pct:0},blunt:{flat:0,pct:0}},
@@ -1491,16 +1494,8 @@ let realisticBattle=false,battleOutcome=null;
   mail:{slash:57,piercing:38,blunt:39},
   plate:{slash:260,piercing:135,blunt:135}
  };
- const weaponProfiles={
-  shortsword:{label:'Short sword',weight:1.0,reach:31,power:.91,momentum:38,speed:.83,twoHand:false,moves:['slashRight','slashLeft','thrust','pommel'],cleave:1},
-  sword:{label:'Arming sword',weight:1.55,reach:36,power:1,momentum:68,speed:1,twoHand:false,moves:['slashRight','slashLeft','overhead','thrust','pommel'],cleave:1},
-  greatsword:{label:'Greatsword',weight:3.35,reach:47,power:1.25,momentum:115,speed:1.24,twoHand:true,moves:['slashRight','slashLeft','overhead','thrust','cleave','pommel'],cleave:5},
-  axe:{label:'Battle axe',weight:3.8,reach:43,power:1.38,momentum:143,speed:1.38,twoHand:true,moves:['slashRight','slashLeft','overhead','cleave','pommel'],cleave:6},
-  spear:{label:'Infantry spear',weight:2.0,reach:65,power:1.02,momentum:82,speed:1.04,twoHand:false,moves:['thrust','butt'],cleave:1},
-  pike:{label:'Long pike',weight:3.7,reach:89,power:1.13,momentum:112,speed:1.28,twoHand:true,moves:['thrust','butt'],cleave:1},
-  lance:{label:'Cavalry lance',weight:2.5,reach:56,power:1.23,momentum:142,speed:1.24,twoHand:false,moves:['thrust','slashRight'],cleave:1}
- };
- const weaponOrder=['shortsword','sword','greatsword','axe','spear','pike','lance'];
+ const weaponProfiles=meleeRules.weaponProfiles;
+ const weaponOrder=Object.keys(weaponProfiles);
  function meleeWeaponProfile(unit){
   return unit.forgedWeapon?.archetype===unit.weapon?unit.forgedWeapon.profile:weaponProfiles[unit.weapon];
  }
@@ -1607,7 +1602,7 @@ const shieldProfiles={
  };
  const experienceOrder=['recruit','trained','veteran','elite'];
  const familiarityLevels={novice:18,practiced:56,expert:85,master:97};
- const weaponSkillKey={shortsword:11,sword:23,greatsword:37,axe:53,spear:57,pike:59,lance:61};
+ const weaponSkillKey=meleeRules.weaponSkillKey;
  const rangedSkillKey={bow:67,crossbow:79,javelin:89,horsebow:101};
  function rangedFamiliarity(s){return clamp(s.rangedSkills?.[s.ranged]??35,0,100);}
  function initializeRangedEquipment(s){
@@ -1619,10 +1614,7 @@ const shieldProfiles={
  }
  function weaponFamiliarity(s){return clamp(s.weaponSkills?.[s.weapon]??35,0,100);}
  function trainingEfficiency(s){
-  const familiarity=weaponFamiliarity(s);
-  // Weapon mastery should make handling smoother, not add fake damage/HP.
-  const fluency=clamp((familiarity-80)/17,0,1);
-  return clamp(1.16-combatSkill(s,'melee')*.0022-familiarity*.00125-fluency*.035,.80,1.18);
+  return meleeRules.trainingEfficiency(combatSkill(s,'melee'),weaponFamiliarity(s));
  }
  function setFighterTraining(s,team,index,rank,focus,rangedFocus){
   const config=equipmentConfig[team]||{};
@@ -1721,15 +1713,7 @@ const shieldProfiles={
  }
  // Attack timing is split into wind-up, physical active frames and recovery.
  // Slash angles are local to the soldier's facing; thrusts travel straight.
- const attackMoves={
-  slashRight:{label:'Right slash',damageType:'slash',style:'light',from:-1.25,to:1.27,wind:.21,active:.27,recover:.32,mult:1,momentum:1,stamina:1},
-  slashLeft:{label:'Left slash',damageType:'slash',style:'light',from:1.25,to:-1.27,wind:.21,active:.27,recover:.32,mult:1,momentum:1,stamina:1},
-  overhead:{label:'Overhead slash',damageType:'slash',style:'heavy',from:-1.48,to:.55,wind:.29,active:.28,recover:.43,mult:1.26,momentum:1.2,stamina:1.2},
-  thrust:{label:'Stab',damageType:'piercing',style:'light',from:0,to:0,wind:.23,active:.22,recover:.31,mult:1.13,momentum:.9,stamina:1.05,thrust:true},
-  pommel:{label:'Pommel strike',damageType:'blunt',style:'heavy',from:-.45,to:.35,wind:.24,active:.19,recover:.34,mult:1.1,momentum:1.06,stamina:1.05,short:true},
-  butt:{label:'Polearm butt strike',damageType:'blunt',style:'light',from:-.42,to:.30,wind:.18,active:.19,recover:.25,mult:.60,momentum:.68,stamina:.8,short:true},
-  cleave:{label:'Wide cleave',damageType:'slash',style:'heavy',from:-1.55,to:1.57,wind:.38,active:.38,recover:.59,mult:1.22,momentum:1.38,stamina:1.48}
- };
+ const attackMoves=meleeRules.attackMoves;
 
  // Impact reactions are a short-lived physical response to contact, separate
  // from health damage so immortal allies can still visibly recoil and block.
@@ -1967,8 +1951,7 @@ function populate(){
     opponent.leadership=clamp(76+characterEffect(opponent,'leadership')*20,40,96);
    }
    const design=campaignSession.heroWeapon;
-   const craftedMelee=['sword','spear','axe'].includes(design?.baseWeapon)&&
-    Number.isFinite(design.stats?.weaponReach)&&Number.isFinite(design.stats?.weaponWeight);
+   const craftedMelee=meleeRules.forgeProfile(design?.baseWeapon,design?.stats);
    const craftedBow=design?.baseWeapon==='bow';
    const equippedWeapon=craftedMelee||craftedBow?design.baseWeapon:eq.weapon;
    const strength=clamp(Number(stats.strength)||5,1,40);
@@ -1979,13 +1962,15 @@ function populate(){
    commanders.friend.speed=movement*(campaignSession.perks?.includes('outrider')?1.12:1);
    commanders.friend.isPlayerHero=true;
    commanders.friend.campaignStance='Screened';
-    commanders.friend.weapon=({sword:'sword',axe:'axe',spear:'spear',bow:'sword'})[equippedWeapon]||'sword';
+    commanders.friend.weapon=meleeRules.isMeleeWeapon(equippedWeapon)?equippedWeapon:'sword';
     commanders.friend.ranged=equippedWeapon==='bow'&&eq.quiver==='quiver'?'bow':null;
     commanders.friend.unitRole=commanders.friend.ranged?'archer':'infantry';
     commanders.friend.armor=({paddedArmor:'padded',leatherArmor:'leather',mailArmor:'mail',plateArmor:'plate'})[eq.armor]||'padded';
-    commanders.friend.shield=({buckler:'buckler',roundShield:'round',kiteShield:'kite'})[eq.shield]||null;
+    commanders.friend.shield=design?.build?.version===2&&weaponProfiles[hero.weapon].twoHand?null:
+     ({buckler:'buckler',roundShield:'round',kiteShield:'kite'})[eq.shield]||null;
    commanders.friend.skill=profiled?characterPerks.heroBaseSkill(campaignSession.level,campaignSession.perks):
     clamp(38+(stats.strength||5)*4+(campaignSession.level||1)+(campaignSession.perks?.includes('armsmaster')?10:0),35,94);
+   if(profiled)hero.weaponSkills[hero.weapon]=meleeRules.heroFamiliarity(hero.weapon);
    if(profiled&&hero.ranged)hero.rangedSkills[hero.ranged]=characterPerks.heroBowFamiliarity(hero.ranged);
    commanders.friend.disc=clamp(profiled?58+characterEffect(hero,'tactics')*16:38+(stats.tactics||5)*4,40,94);
    commanders.friend.leadership=clamp(profiled?65+characterEffect(hero,'leadership')*24:35+(stats.leadership||5)*6,40,96);
@@ -2797,7 +2782,7 @@ function cancelDeployment(){
   updateDeploymentNotice('Could not return to the encounter. Check browser storage and try again.');
   return false;
  }
- window.location.href='index.html?battleReturn=1&v=4.30';
+ window.location.href='index.html?battleReturn=1&v=4.31';
  return true;
 }
 function assignNearbyFormationSlots(slots,center,shape){
@@ -3613,28 +3598,33 @@ function handleBrokenSoldier(s,dt){
  if(s.routed){const stat=combatLabStats(s.team);if(stat)stat.routes++;}
 }
 // Move selection balances armor vulnerability, stamina, variety and groups.
+function meleeActor(s){
+ return {skill:combatSkill(s,'melee'),familiarity:weaponFamiliarity(s),
+  strength:characterEffect(s,'strength'),agility:characterEffect(s,'agility'),stamina:s.stamina,
+  counter:s.counterWindow>0,mountedSlow:isCavalry(s)&&s.gallop<.24,
+  specializations:s.specializations,legacyDamage:s.weaponDamage,legacySpeed:s.weaponSpeed};
+}
 function chooseCombatMove(s,target){
  const weapon=meleeWeaponProfile(s),available=weapon.moves;
+ const actor=meleeActor(s);
  const threatArmor=target?.armor||'padded';
+ const distance=target?Math.hypot(target.x-s.x,target.y-s.y):0;
  let best=null,bestScore=-Infinity;
  const nearby=opponents(s).filter(e=>!e.dead&&!e.broken&&!e.routed&&Math.hypot(e.x-s.x,e.y-s.y)<weapon.reach+22).length;
  for(let j=0;j<available.length;j++){
-  const name=available[j],m=attackMoves[name],style=attackStyles[m.style];
-  // Never select a short pommel attack from full sword distance. Previously
-  // high-skill fighters preferred its damage but repeatedly struck empty air.
-  const distance=target?Math.hypot(target.x-s.x,target.y-s.y):0;
-  if(m.short&&distance>weapon.reach*.62+8)continue;
+  const name=available[j],m=attackMoves[name];
+  const attack=meleeRules.attackPotential(weapon,m,actor);
+  // Never select a short pommel attack from full sword distance.
+  if(m.short&&distance>attack.reach+8)continue;
   // A long point cannot stab a soldier inside the shaft's minimum reach.
   if(m.thrust&&isPolearm(s)&&distance<polearmMinRange(s))continue;
-  const cost=style.cost*m.stamina*(.60+weapon.weight*.30)*trainingEfficiency(s);
-  if(s.stamina<cost)continue;
-  const raw=style.damage*weapon.power*m.mult*(weapon.damageScale??1);
-  const expected=mitigatedDamage(raw,threatArmor,m.damageType);
+  if(s.stamina<attack.stamina)continue;
+  const expected=mitigatedDamage(attack.damage,threatArmor,m.damageType);
   const choiceIndex=(s.id+s.attackCount)%available.length;
   // Rotation makes the full moveset visible while armor rewards weak spots.
-  const judgment=clamp(combatSkill(s,'melee')/100*.85+weaponFamiliarity(s)/100*.15,0,1);
+  const judgment=clamp(actor.skill/100*.85+actor.familiarity/100*.15,0,1);
   // Recruits choose for variety; veterans understand armor and their reach.
-  let score=expected*(.25+judgment*.75)-cost*.017+
+  let score=expected*(.25+judgment*.75)-attack.stamina*.017+
     (j===choiceIndex?1.33*(1-judgment*.58):0);
   if(name==='cleave'&&nearby>1)score+=Math.min(nearby,5)*.33;
   if(m.style==='heavy'&&s.stamina<48)score-=.75;
@@ -3651,40 +3641,26 @@ function beginAttack(s,target){
  if(!target||Math.hypot(target.x-s.x,target.y-s.y)>weapon.reach+9)return false;
  const name=chooseCombatMove(s,target);
  if(!name)return false;
- const move=attackMoves[name],style=attackStyles[move.style];
- const counter=s.counterWindow>0;
- const specialization=s.specializations?.melee&&characterPerks?.meleeModifiers(s.specializations,{heavy:move.style==='heavy',counter});
- const cost=style.cost*move.stamina*(.60+weapon.weight*.30)*trainingEfficiency(s)*(counter?.83:1)*(specialization?.stamina||1);
- if(s.stamina<cost)return false;
- s.stamina=clamp(s.stamina-cost,0,s.maxStamina);
+ const move=attackMoves[name],actor=meleeActor(s);
+ const metrics=meleeRules.attackMetrics(weapon,move,actor);
+ if(s.stamina<metrics.stamina)return false;
+ s.stamina=clamp(s.stamina-metrics.stamina,0,s.maxStamina);
  s.attackCount++;
  s.lastMove=name;
  s.guardActive=false;s.guardHold=0;
- const familiarity=weaponFamiliarity(s),mastery=combatSkill(s,'melee');
- // Master-level familiarity smooths wind-up and recovery by ~4%.
- const fluency=clamp((familiarity-80)/17,0,1);
- const handling=1-characterEffect(s,'strength')*.09*clamp((weapon.weight-1)*.52,0,1);
- const rate=weapon.speed*(1.10-mastery*.0015-familiarity*.0008)*
-   (1-fluency*.04)*(s.stamina<24?1.16:1)*(counter?.82:1)*handling*
-   (isCavalry(s)&&s.gallop<.24?1.24:1)/(weapon.handlingScale??s.weaponSpeed??1);
- const wind=move.wind*rate,active=move.active*rate;
- const recover=move.recover*rate*(1-characterEffect(s,'agility')*.12)*(specialization?.recovery||1);
  // Precision is geometrical: poorer fighters visibly swing off-target.
- const imprecision=(100-mastery)*.0031+(100-familiarity)*.0015;
+ const imprecision=(100-actor.skill)*.0031+(100-actor.familiarity)*.0015;
  const aimError=(rnd(s.id*139+nextSwingId*43+17)-.5)*2*imprecision;
  s.counterWindow=0;
  s.attack={
   id:nextSwingId++,name,move,phase:'windup',elapsed:0,
-  wind,active,recover,hitIds:new Set(),hits:0,counter,aimError,
+  wind:metrics.windup,active:metrics.active,recover:metrics.recovery,hitIds:new Set(),hits:0,counter:actor.counter,aimError,
   // Momentum gets spent on armor and shields, NOT on dealing damage.
   // Thus several naked targets can each take the complete base damage.
-  momentum:weapon.momentum*move.momentum*(move.style==='heavy'?1.12:1),
-  baseDamage:style.damage*weapon.power*move.mult*(weapon.damageScale??s.weaponDamage??1)*
-   (1+characterEffect(s,'strength')*.13),
-  reach:weapon.reach*(move.short?.62:1)
+  momentum:metrics.shieldPressure,baseDamage:metrics.damage,reach:metrics.reach
  };
- s.cooldown=wind+active+recover+.08;
- s.recoveryDelay=wind+active+recover*.5;
+ s.cooldown=metrics.attackTime+metrics.recovery+.08;
+ s.recoveryDelay=metrics.attackTime+metrics.recovery*.5;
  return true;
 }
 function weaponSegment(s,a,progress){
@@ -3744,8 +3720,7 @@ function shieldImpact(attacker,defender,a){
   defender.parryAttackId=null;defender.parryWindow=0;
   const familiarity=weaponFamiliarity(defender),skill=combatSkill(defender,'melee');
  const cost=(7+meleeWeaponProfile(attacker).weight*2.1)*trainingEfficiency(defender);
- const resistance=meleeWeaponProfile(defender).momentum*
-    (.53+skill*.0047+familiarity*.0038);
+ const resistance=meleeRules.parryResistance(meleeWeaponProfile(defender),skill,familiarity);
   const success=defender.stamina>=cost&&resistance>=a.momentum*.84;
   defender.stamina=clamp(defender.stamina-cost,0,defender.maxStamina);
   defender.recoveryDelay=Math.max(defender.recoveryDelay,.22);
@@ -4835,8 +4810,9 @@ function step(dt){
     // The horse always strikes, whether the rider carries a sword,
     // a lance or a bow. A ready lance can add a separate piercing blow.
     if(s.weapon==='lance'&&!target.dead&&!target.routed){
+     const lance=meleeWeaponProfile(s);
      const lanceHit={id:nextSwingId++,move:{style:'heavy',damageType:'piercing'},
-      baseDamage:(.72+s.gallop*.66)*(meleeWeaponProfile(s).damageScale??1),momentum:125+s.gallop*105,hits:0,
+      baseDamage:(.72+s.gallop*.66)*(lance.damageScale??1),momentum:(125+s.gallop*105)*(lance.impactScale??1),hits:0,
       hitIds:new Set(),counter:false,stopped:false,charge:true};
      applyWeaponImpact(s,target,lanceHit);
     }

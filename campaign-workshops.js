@@ -31,6 +31,13 @@ function money(value,max=MAX_TREASURY){
  return Number.isFinite(n)?Math.max(0,Math.min(max,Math.round(n*100)/100)):0;
 }
 function validSite(site){return !!site&&Number.isInteger(site.id)&&['capital','town'].includes(site.type)}
+function normalizeBatch(raw){
+ const build=window.UABattleForge?.normalizeBuild(raw?.build);
+ const quantity=amount(raw?.quantity,75);
+ const kitId=raw?.kitId;
+ if(build?.version!==2||!quantity||typeof kitId!=='string'||kitId.length>80||!kitId)return null;
+ return {build,quantity,kitId,ready:amount(raw.ready,quantity)};
+}
 function blankWorkshop(siteId,day){
  return {version:VERSION,siteId,treasury:0,materials:{iron:0,timber:0,tools:0},recipeId:null,output:'market',
   lastDay:Number.isInteger(day)?day:1,ownedStock:{sword:0,spear:0,axe:0},ownedCost:{sword:0,spear:0,axe:0},
@@ -58,6 +65,7 @@ function normalize(saved,settlements=[],day=1){
   workshop.producedTotal=amount(raw.producedTotal,1000000000);
   workshop.soldTotal=amount(raw.soldTotal,1000000000);
   workshop.blockedReason=BLOCKED.has(raw.blockedReason)?raw.blockedReason:'idle';
+  workshop.forgeBatch=normalizeBatch(raw.forgeBatch);
   normalized[key]=workshop;
  }
  return normalized;
@@ -111,6 +119,27 @@ function setOrder(workshops,siteId,order={}){
  if(!['market','company'].includes(order.output))return fail(workshop,'invalid_output');
  workshop.recipeId=order.recipeId;workshop.output=order.output;workshop.blockedReason='idle';
  return result(true,'',{siteId,recipeId:workshop.recipeId,output:workshop.output});
+}
+function queueForgeBatch(workshop,order){
+ if(!workshop||workshop.forgeBatch)return false;
+ const batch=normalizeBatch(order);
+ if(!batch)return false;
+ workshop.forgeBatch=batch;
+ workshop.blockedReason='idle';
+ return true;
+}
+function forgeBatchRecipe(batch){
+ const weapon=window.UABattleForge?.resolve(batch?.build);
+ if(!weapon)return null;
+ return {weapon,labor:weapon.cost.gold,materials:Object.fromEntries(MATERIALS.map(id=>[id,weapon.cost[id]||0]))};
+}
+function quoteForgeBatch(batch,prices){
+ const recipe=forgeBatchRecipe(batch);
+ if(!recipe)return null;
+ const quantity=batch.quantity-batch.ready,p=pricesOf(prices);
+ const materials=Object.fromEntries(MATERIALS.map(id=>[id,quantity*recipe.materials[id]]));
+ return {weapon:recipe.weapon,materials,labor:recipe.labor*quantity,total:quantity*recipe.labor+
+  MATERIALS.reduce((sum,id)=>sum+materials[id]*p[id],0)};
 }
 function quoteFunding(workshop,prices={}){
  if(!workshop||!Object.hasOwn(recipes,workshop.recipeId))return {valid:false,blockedReason:'no_order'};
@@ -206,6 +235,14 @@ function unitPlan(workshop,recipe,market,prices){
  if(workshop.treasury<cashCost)return {valid:false,blockedReason:'no_funds'};
  return {valid:true,fromReserve,fromMarket,materialMarketCost,materialBasis,cashCost,unitBasis:materialBasis+recipe.labor};
 }
+function commitUnit(workshop,recipe,market,plan){
+ for(const id of Object.keys(recipe.materials)){
+  workshop.materials[id]-=plan.fromReserve[id];
+  market.stock[id]-=plan.fromMarket[id];
+ }
+ workshop.treasury=money(workshop.treasury-plan.cashCost);
+ workshop.producedTotal=amount(workshop.producedTotal+1,1000000000);
+}
 function processDay(workshops,siteId,context={}){
  const workshop=get(workshops,siteId);
  if(!workshop)return result(false,'invalid_site');
@@ -224,7 +261,15 @@ function processDay(workshops,siteId,context={}){
  const buyer=buyerStep(workshop,market,prices,demand,workshop.recipeId,workshop.output==='market'&&!!workshop.recipeId);
  sold+=buyer.sold;earningsAdded+=buyer.earnings;
 
- if(!recipe){blockedReason=produced||sold?'idle':'no_order'}
+ const batch=workshop.forgeBatch,batchRecipe=batch&&batch.ready<batch.quantity?forgeBatchRecipe(batch):null;
+ if(batchRecipe){
+  while(produced<MAX_DAILY_PRODUCTION&&batch.ready<batch.quantity){
+   const plan=unitPlan(workshop,batchRecipe,market,prices);
+   if(!plan.valid){blockedReason=plan.blockedReason;break}
+   commitUnit(workshop,batchRecipe,market,plan);
+   batch.ready++;produced++;addedToCompany++;materialSpend+=plan.cashCost;
+  }
+ }else if(!recipe){blockedReason=produced||sold?'idle':'no_order'}
  else if(workshop.output==='market'){
   const itemId=recipe.itemId,stock=market.stock[itemId]||0;
   const capacity=Number.isFinite(Number(market.capacity[itemId]))?Math.max(stock,amount(market.capacity[itemId],1000000)):stock;
@@ -233,15 +278,10 @@ function processDay(workshops,siteId,context={}){
   while(produced<MAX_DAILY_PRODUCTION&&room>0){
    const plan=unitPlan(workshop,recipe,market,prices);
    if(!plan.valid){blockedReason=plan.blockedReason;break}
-   for(const id of Object.keys(recipe.materials)){
-    workshop.materials[id]-=plan.fromReserve[id];
-    market.stock[id]-=plan.fromMarket[id];
-   }
-   workshop.treasury=money(workshop.treasury-plan.cashCost);
+   commitUnit(workshop,recipe,market,plan);
    market.stock[itemId]++;
    workshop.ownedStock[itemId]++;
    workshop.ownedCost[itemId]=money(workshop.ownedCost[itemId]+plan.unitBasis);
-   workshop.producedTotal=amount(workshop.producedTotal+1,1000000000);
    produced++;addedToMarket++;materialSpend+=plan.cashCost;room--;
   }
   if(produced===0&&sold===0&&blockedReason==='idle')blockedReason=demand?'no_funds':'no_demand';
@@ -252,13 +292,8 @@ function processDay(workshops,siteId,context={}){
   while(produced<MAX_DAILY_PRODUCTION&&room>0){
    const plan=unitPlan(workshop,recipe,market,prices);
    if(!plan.valid){blockedReason=plan.blockedReason;break}
-   for(const id of Object.keys(recipe.materials)){
-    workshop.materials[id]-=plan.fromReserve[id];
-    market.stock[id]-=plan.fromMarket[id];
-   }
-   workshop.treasury=money(workshop.treasury-plan.cashCost);
+   commitUnit(workshop,recipe,market,plan);
    workshop.companyStock[itemId]++;
-   workshop.producedTotal=amount(workshop.producedTotal+1,1000000000);
    produced++;addedToCompany++;materialSpend+=plan.cashCost;room--;
   }
   if(produced===0&&blockedReason==='idle')blockedReason='no_funds';
@@ -269,5 +304,5 @@ function processDay(workshops,siteId,context={}){
 }
 
 window.UACampaignWorkshops={VERSION,MATERIALS,ITEM_IDS,recipes,MAX_DAILY_PRODUCTION,MAX_DAILY_BUYERS,OWNER_SHARE,
- normalize,get,quote,quoteFunding,fund,setOrder,processDay,recordPlayerPurchase,collect,collectEarnings};
+ normalize,get,quote,quoteFunding,fund,setOrder,queueForgeBatch,quoteForgeBatch,processDay,recordPlayerPurchase,collect,collectEarnings};
 })();
