@@ -156,7 +156,8 @@ function create(callbacks){
    (enabled?'':' disabled')+'>'+escapeHTML(label)+'</button>';
   let actions='';
   if(confirm&&inTown){
-   const text=confirm.action==='assign'?'Consume this weapon to set the selected troop design?':
+   const recipient=item.troopChoices?.find(soldier=>soldier.id===confirm.soldierId);
+   const text=confirm.action==='issue'?'Issue this weapon to '+(recipient?.name||'the selected soldier')+'?':
     confirm.action==='sell'?'Sell one for '+item.sellPrice+' denars?':
     confirm.action==='study'?'Study this weapon and consume it to learn '+(item.studyName||'a weapon pattern')+'?':
     'Salvage one for '+materialLabel(item.salvage)+'?';
@@ -169,10 +170,10 @@ function create(callbacks){
     (canProcess&&item.studiable?actionButton('study','Study '+(item.studyName||'pattern')):'')+
     (canProcess&&materialLabel(item.salvage)?actionButton('salvage','Salvage'):'')+'</div>';
    if(canProcess&&item.troopChoices?.length){
-    actions+='<div class="smithy-assignment"><label>Troop design<select data-smithy-kit>'+
-     item.troopChoices.map(kit=>option(kit.id,kit.name)).join('')+'</select></label>'+
-     actionButton('assign','Assign design')+'</div>';
-   }
+    actions+='<div class="smithy-assignment"><label>Recipient<select data-smithy-recipient>'+
+     item.troopChoices.map(soldier=>option(soldier.id,soldier.name)).join('')+'</select></label>'+
+     actionButton('issue','Issue one')+'</div>';
+   }else if(inTown&&item.issueHint)actions+='<small class="smithy-meta">'+escapeHTML(item.issueHint)+'</small>';
    if(callbacks.batch&&item.batchChoices?.length){
     actions+='<div class="smithy-batch"><label>Workshop order<select data-smithy-batch-kit>'+item.batchChoices.map(kit=>
      option(kit.id,kit.name+(kit.count>0?' · '+kit.count+' weapons':''))).join('')+'</select></label>'+actionButton('batch','Queue in workshop')+'</div>';
@@ -323,13 +324,13 @@ function create(callbacks){
    pending=null;updatedMessage='';refreshWorkshop(id);
   }else if(action==='confirm'){
    if(!pending||pending.id!==id)return;
-   const done=pending.action==='assign'?callbacks.assign(siteId,id,pending.kit):
+   const done=pending.action==='issue'?callbacks.issue(siteId,id,pending.soldierId):
     callbacks.process(siteId,id,pending.action);
-   const feedback={assign:'Troop design assigned.',sell:'Gear sold.',salvage:'Gear salvaged.',study:'Pattern studied.'};
+   const feedback={issue:'Weapon issued.',sell:'Gear sold.',salvage:'Gear salvaged.',study:'Pattern studied.'};
    if(done)updatedMessage=feedback[pending.action];
    pending=null;refreshWorkshop(id);
   }else{
-   pending={id,action,kit:card.querySelector('[data-smithy-kit]')?.value};
+   pending={id,action,soldierId:card.querySelector('[data-smithy-recipient]')?.value};
    updatedMessage='';refreshWorkshop(id);
   }
  });

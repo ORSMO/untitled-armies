@@ -23,7 +23,7 @@ const TOWN_ENTRY_RANGE=155,LANDMARK_RANGE=145,PARTY_ENCOUNTER_RANGE=155,ESCORT_G
 const PILOT_HOUSE=12;
 const partyLeaders=new WeakMap();
 function withinReach(a,b,range){return dist(a.x,a.y,b.x,b.y)<=range&&W.travelLine(a.x,a.y,b.x,b.y)}
-const screens=['screenMenu','screenCreate','screenFactions','screenAtlas','screenOptions','screenPause','screenParty','screenCharacter','screenTown','screenLandmark','screenEncounter','screenAftermath','screenArmory'];
+const screens=['screenMenu','screenCreate','screenFactions','screenAtlas','screenOptions','screenPause','screenParty','screenCharacter','screenTown','screenLandmark','screenEncounter','screenAftermath'];
 const settingsDefault={borders:true,labels:true,roads:true,minimap:true,follow:true};
 const ITEMS={
  sword:{name:'Arming sword',slot:'weapon',price:180,icon:'⚔',rating:5},axe:{name:'Battle axe',slot:'weapon',price:220,icon:'🪓',rating:6},
@@ -219,10 +219,24 @@ function applyMeleeLoadout(loadout,weapon){
  else loadout.weaponName=weapon.name;
  return loadout;
 }
-function memberBattleLoadout(loadout,member){
- const build=member?.meleeBuild;
- const weapon=build&&build.baseWeapon===loadout.weapon&&FORGE.resolve(build);
- return weapon?applyMeleeLoadout({...loadout},weapon):loadout;
+function memberWeaponBase(build,loadout){
+ const base=smithyBaseWeapon(loadout,build.category);
+ return build.version===2&&build.baseWeapon!==base?null:base;
+}
+function memberBattleLoadout(group,member,standard=kingdomLoadout(group.faction,group.tier,group.unitId)){
+ const issued=member.issuedWeapon;
+ const stock=issued&&stockWeaponAllowed(group,issued)?ARMORY.getLoadout(group.faction,group.tier,
+  {weaponId:issued,style:'balanced',name:ITEMS[issued].name},group.unitId):null;
+ const loadout={...(stock||standard)};
+ for(const build of [member.meleeBuild,member.rangedBuild]){
+  if(!build)continue;
+  const baseWeapon=memberWeaponBase(build,loadout);
+  if(!baseWeapon)continue;
+  const weapon=FORGE.resolve(build,{baseWeapon});
+  if(build.category==='bow'){loadout.rangedStats=weapon.stats;loadout.weaponName=weapon.name}
+  else applyMeleeLoadout(loadout,weapon);
+ }
+ return loadout;
 }
 const SHOP_ITEMS=['food','sword','axe','spear','bow','paddedArmor','leatherArmor','mailArmor','plateArmor','roundShield','kiteShield','quiver','rockPouch','arrows','stones',...TRADE_RESOURCES];
 const ITEM_SLOT_LABELS={weapon:'Weapon',armor:'Armor',shield:'Shield',quiver:'Pouch / quiver'};
@@ -406,6 +420,7 @@ function preparePlayer(p,fresh=false){
  for(const g of p.roster){
   g.count=Math.min(MAXPARTY,Math.floor(g.count));
   g.wounded=clamp(Math.floor(Number(g.wounded)||0),0,g.count);
+  if(!ARMORY.getBranch(g.faction,g.tier,g.unitId))delete g.unitId;
   // Stable slot order: fit troops first, wounded troops after them.
   const training=Array.isArray(g.training)?g.training:[];
   g.training=Array.from({length:g.count},(_,slot)=>clamp(Math.floor(Number(training[slot])||0),0,PROMOTION_TRAINING[g.tier]||0));
@@ -418,11 +433,11 @@ function preparePlayer(p,fresh=false){
     const amount=saved?.dutyPractice?.[skill];
     return Number.isFinite(amount)&&amount>0?[[skill,clamp(Math.floor(amount),0,480)]]:[];
    }));
-   const meleeBuild=FORGE.normalizeBuild(saved?.meleeBuild);
+   const meleeBuild=FORGE.normalizeBuild(saved?.meleeBuild),rangedBuild=FORGE.normalizeBuild(saved?.rangedBuild);
    return {id,service:clamp(Number.isFinite(saved?.service)?Math.floor(saved.service):g.training[slot],0,36),dutyPractice,
-    ...(meleeBuild?.version===2?{meleeBuild}:{})};
+    ...(meleeBuild&&meleeBuild.category!=='bow'?{meleeBuild}:{}),...(rangedBuild?.category==='bow'?{rangedBuild}:{}),
+    ...(stockWeaponAllowed(g,saved?.issuedWeapon)?{issuedWeapon:saved.issuedWeapon}:{})};
   });
-  if(!ARMORY.getBranch(g.faction,g.tier,g.unitId))delete g.unitId;
  }
  p.recruitment=Object.fromEntries(S.flatMap(site=>{
   const offer=p.recruitment?.[site.id];
@@ -1739,14 +1754,35 @@ function workshopMaterials(materials){
 function workshopCanFund(player,deposit){
  return player.gold>=deposit.gold&&FORGE_MATERIALS.every(id=>(player.inventory[id]||0)>=(deposit.materials[id]||0));
 }
+function stockWeaponAllowed(group,id){
+ return WORKSHOP_ITEMS.includes(id)&&ARMORY.allowedWeapons(group.faction,group.tier,group.unitId).includes(id);
+}
+function needsStockWeapon(member,item,standard){
+ return member.issuedWeapon!==item&&(member.issuedWeapon||member.meleeBuild||standard.weaponId!==item);
+}
+function replaceTroopGear(player,member,slot,item){
+ const next={...member};
+ const slots=slot==='rangedBuild'?['rangedBuild']:['meleeBuild','issuedWeapon'];
+ for(const key of slots){
+  if(!next[key])continue;
+  if(key==='issuedWeapon')grantItem(next[key]);
+  else stashForgedWeapon(player,next[key]);
+  delete next[key];
+ }
+ next[slot]=item;
+ return next;
+}
+function stashForgedWeapon(player,build){
+ player.forge.items.push({id:'forge:'+player.forge.nextId++,build});
+}
 function workshopTroopGroups(item,stock){
  const choices=new Map(),p=state.player;
  for(const group of p.roster){
   const key=ARMORY.designKey(group.faction,group.tier,group.unitId);
-  if(p.forge.troops[key]||!ARMORY.allowedWeapons(group.faction,group.tier,group.unitId).includes(item))continue;
-  if(kingdomLoadout(group.faction,group.tier,group.unitId).weaponId===item)continue;
-  if(!choices.has(key))choices.set(key,{key,group,count:0,label:troopName(group)});
-  choices.get(key).count+=group.count;
+  if(!stockWeaponAllowed(group,item))continue;
+  const standard=kingdomLoadout(group.faction,group.tier,group.unitId);
+  const count=group.members.filter(member=>needsStockWeapon(member,item,standard)).length;
+  if(count)choices.set(key,{key,count:(choices.get(key)?.count||0)+count,label:troopName(group)});
  }
  return [...choices.values()].filter(choice=>choice.count<=stock);
 }
@@ -1818,7 +1854,7 @@ function handleWorkshopAction(event){
  if(!p||!workshopSite(site)||!smithyIsOpen(site.id)||button?.disabled)return true;
  const workshops=state.workshops,workshop=workshops[site.id];
  const before=workshop?JSON.parse(JSON.stringify(workshop)):null;
- const playerBefore={gold:p.gold,inventory:{...p.inventory},armory:{...p.armory},roster:p.roster,
+ const playerBefore={gold:p.gold,inventory:{...p.inventory},roster:p.roster,
   forge:{...p.forge,items:p.forge.items.slice()}};
  const savePrevious=()=>{
   if(before)workshops[site.id]=before;
@@ -1854,10 +1890,16 @@ function handleWorkshopAction(event){
    const key=$('workshop-unit-'+item)?.value;
    const choice=workshopTroopGroups(item,quantity).find(c=>c.key===key);
    if(!choice)return true;
-   const group=choice.group,kit=ARMORY.normalizeDesign(group.faction,group.tier,{weaponId:item,style:'balanced',name:ITEMS[item].name},group.unitId);
-   if(!kit)return true;
    result=WORKSHOPS.collect(workshops,site.id,p,item,choice.count);
-   if(result.valid){p.inventory[item]-=choice.count;p.armory[key]=kit}
+   if(result.valid){
+    p.inventory[item]-=choice.count;
+    p.roster=p.roster.map(group=>{
+     if(ARMORY.designKey(group.faction,group.tier,group.unitId)!==key||!stockWeaponAllowed(group,item))return group;
+     const standard=kingdomLoadout(group.faction,group.tier,group.unitId);
+     return {...group,members:group.members.map(member=>needsStockWeapon(member,item,standard)?
+      replaceTroopGear(p,member,'issuedWeapon',item):member)};
+    });
+   }
    message='Issued '+choice.count+' weapons to '+choice.label+'.';
   }
  }
@@ -1896,9 +1938,13 @@ function marketGearDetails(content,label='Compare bow'){
 function marketBuyQuantity(item,gold){
  return Math.min(ITEMS[item.id].resource?5:1,Math.floor(item.stock),Math.max(0,Math.floor(gold/item.price)));
 }
+function activeTown(){
+ const site=S[state?.currentTownId];
+ return site&&!$('screenTown').classList.contains('hidden')&&withinReach(state.player,site,TOWN_ENTRY_RANGE)?site:null;
+}
 function buyMarketBow(){
- const site=S[state?.currentTownId],p=state?.player;
- if(!p||!site||!withinReach(p,site,TOWN_ENTRY_RANGE)||$('screenTown').classList.contains('hidden'))return false;
+ const site=activeTown(),p=state?.player;
+ if(!site)return false;
  const offer=marketBowOffer(site);
  if(!offer?.stock||p.gold<offer.price)return false;
  const recipe=FORGE.normalizeBuild(offer.build),purchased=commitSmithy('Bought '+offer.weapon.name+'.',player=>{
@@ -1910,7 +1956,7 @@ function buyMarketBow(){
  return purchased;
 }
 function buyItem(id){
- const it=ITEMS[id],p=state?.player,site=S[state?.currentTownId];if(!it||!p||!site)return;
+ const it=ITEMS[id],p=state?.player,site=activeTown();if(!it||!site)return;
  const market=ensureMarket(site),item=townMarket(site.id).find(v=>v.id===id);if(!item||item.stock<1){notify('The local market is sold out.');return}
  const quantity=marketBuyQuantity(item,p.gold),total=item.price*quantity;
  if(!quantity){notify('Not enough denars.');return}
@@ -1923,7 +1969,7 @@ function buyItem(id){
  refreshUI();saveGame(true);showTown(site.id);
 }
 function sellResource(id){
- const item=ITEMS[id],site=S[state?.currentTownId],p=state?.player;if(!item?.resource||!site||!p)return;
+ const item=ITEMS[id],site=activeTown(),p=state?.player;if(!item?.resource||!site)return;
  const market=ensureMarket(site),owned=Number(p.inventory[id])||0,room=Math.max(0,market.capacity[id]-market.stock[id]);
  const quantity=Math.min(5,owned,room);if(!quantity){notify(owned?'This market has no room for more.':'You have none to sell.');return}
  const unit=marketSalePrice(site,id),total=unit*quantity;
@@ -1934,7 +1980,7 @@ function sellResource(id){
  refreshUI();saveGame(true);showTown(site.id);
 }
 function sellFood(){
- const site=S[state?.currentTownId],p=state?.player;if(!site||!p)return;
+ const site=activeTown(),p=state?.player;if(!site)return;
  const market=ensureMarket(site),room=(market.capacity.food||defaultMarketCapacity('food',site))-market.stock.food;
  if(p.food<8||room<1){notify(p.food<8?'You need eight provisions to sell a bundle.':'This market has no room for more provisions.');return}
  const price=marketSalePrice(site,'food');
@@ -2055,7 +2101,7 @@ function smithyQuote(build,siteId,preserveQuality=false){
 }
 function commitSmithy(message,apply,market=null){
  const p=state.player,forge=p.forge;
- const before={gold:p.gold,inventory:{...p.inventory},equipment:{...p.equipment},armory:{...p.armory},
+ const before={gold:p.gold,inventory:{...p.inventory},equipment:{...p.equipment},roster:p.roster,
   profile:{...p.profile,skills:{...p.profile.skills},skillXp:{...p.profile.skillXp}},statPracticeDay:{...p.statPracticeDay},
   bowMarketPurchases:{...p.bowMarketPurchases},
   forge:{...forge,items:forge.items.slice(),troops:{...forge.troops},rangedTroops:{...forge.rangedTroops}}};
@@ -2084,15 +2130,20 @@ function craftSmithyWeapon(siteId,build,payment){
  },market);
  return crafted?id:null;
 }
-function smithyTroopChoices(category){
- const choices=new Map();
- for(const group of state.player.roster){
-  const kit=ARMORY.getLoadout(group.faction,group.tier,null,group.unitId);
-  if(!smithyBaseWeapon(kit,category))continue;
-  const id=ARMORY.designKey(group.faction,group.tier,group.unitId);
-  choices.set(id,{id,name:troopName(group)});
- }
- return [...choices.values()];
+function smithyTroopChoices(build){
+ const field=build.category==='bow'?'rangedBuild':'meleeBuild';
+ return state.player.roster.flatMap((group,groupIndex)=>{
+  const loadout=kingdomLoadout(group.faction,group.tier,group.unitId);
+  const baseWeapon=memberWeaponBase(build,loadout);
+  if(!baseWeapon)return [];
+  const weapon=FORGE.resolve(build,{baseWeapon});
+  const needsTraining=EQUIPMENT_RULES.check(null,{weapon}).requirements.length>0;
+  return group.members.flatMap((member,slot)=>{
+   const current=FORGE.resolve(member[field],{baseWeapon});
+   if(current?.id===weapon.id||needsTraining&&!EQUIPMENT_RULES.check(troopCharacter(group,slot,loadout),{weapon}).eligible)return [];
+   return [{id:String(member.id),name:'Soldier '+member.id+' · '+troopName(group),groupIndex,slot,field}];
+  });
+ });
 }
 function batchTroopChoices(build){
  const choices=new Map(),weapon=FORGE.resolve(build);
@@ -2134,13 +2185,12 @@ function finishForgeBatch(workshop,issue){
     kingdomLoadout(group.faction,group.tier,group.unitId).weapon!==build.baseWeapon)return group;
    const members=group.members.map(member=>{
     if(!remaining||FORGE.resolve(member.meleeBuild)?.id===weapon.id)return member;
-    if(member.meleeBuild)p.forge.items.push({id:'forge:'+p.forge.nextId++,build:member.meleeBuild});
-    remaining--;return {...member,meleeBuild:build};
+    remaining--;return replaceTroopGear(p,member,'meleeBuild',build);
    });
    return {...group,members};
   });
  }
- for(let i=0;i<remaining;i++)p.forge.items.push({id:'forge:'+p.forge.nextId++,build});
+ for(let i=0;i<remaining;i++)stashForgedWeapon(p,build);
  workshop.forgeBatch=null;workshop.blockedReason='idle';
  const issued=batch.ready-remaining;
  return [issued?'Issued '+issued+' × '+weapon.name:'',remaining?'Collected '+remaining+' × '+weapon.name:'']
@@ -2162,11 +2212,14 @@ function smithyInventory(siteId){
    !workshopSite(S[siteId])?'Batch orders are available at town and capital workshops.':
    !workshop?'Fund a workshop in the Market to order a batch.':
    workshop.forgeBatch?'This workshop already has a batch in progress.':'No compatible soldiers need this weapon.';
+  const canIssue=available&&!equipped&&build.version!==2;
+  const troopChoices=canIssue?smithyTroopChoices(build):[];
   return {id,name:weapon.name,quantity:1,crafted:true,weapon,equipped,
    requirement:cost.requirement,bowComparison:equipped?null:cost.bowComparison,meleeComparison:equipped?null:cost.meleeComparison,
    craftsmanship:cost.craftsmanship,canEquip:!equipped&&cost.requirement.eligible,
    studiable:!!unknown&&!equipped,studyName:unknown?.name,batchChoices,batchHint,
-   sellPrice:Math.floor(cost.fullGold*.42),salvage,troopChoices:available&&!equipped&&build.version!==2?smithyTroopChoices(weapon.category):[]};
+   sellPrice:Math.floor(cost.fullGold*.42),salvage,troopChoices,
+   issueHint:canIssue&&!troopChoices.length?'No eligible soldier needs this weapon.':''};
  });
  const stock=Object.entries(FORGE_GEAR_SALVAGE).filter(([id])=>p.inventory[id]>=1).map(([id,salvage])=>{
   const item=ITEMS[id];
@@ -2220,15 +2273,18 @@ function processSmithyGear(siteId,id,action){
   else for(const [key,value] of Object.entries(row.salvage))grantItem(key,value);
  });
 }
-function assignSmithyWeapon(siteId,id,kitId){
+function issueSmithyWeapon(siteId,id,soldierId){
  if(!smithyIsOpen(siteId))return false;
- const row=smithyInventory(siteId).find(item=>item.id===id&&item.crafted&&!item.equipped);
- const choice=row?.troopChoices.find(kit=>kit.id===kitId);
+ const forge=state.player.forge;
+ const item=forge.equipped!==id&&forge.items.find(entry=>entry.id===id);
+ if(!item||item.build.version===2)return false;
+ const choice=smithyTroopChoices(item.build).find(entry=>entry.id===soldierId);
  if(!choice)return false;
- return commitSmithy('Assigned '+row.name+' to '+choice.name+'.',p=>{
-  const patterns=row.weapon.category==='bow'?p.forge.rangedTroops:p.forge.troops;
-  patterns[kitId]=p.forge.items.find(item=>item.id===id).build;
-  delete p.armory[kitId];removeSmithyGear(p,row);
+ return commitSmithy('Issued one '+FORGE.resolve(item.build).name+' to '+choice.name+'.',p=>{
+  const group=p.roster[choice.groupIndex],members=group.members.slice();
+  members[choice.slot]=replaceTroopGear(p,members[choice.slot],choice.field,item.build);
+  p.roster=p.roster.slice();p.roster[choice.groupIndex]={...group,members};
+  p.forge.items=p.forge.items.filter(entry=>entry.id!==id);
  });
 }
 function buildGranary(id){
@@ -2358,9 +2414,15 @@ function upgradeRoster(index,quantity=1,optionId){
   if(g.training[slot]<option.trainingNeeded)continue;
   g.training.splice(slot,1);
   const member=g.members.splice(slot,1)[0];
-  if(member.meleeBuild&&member.meleeBuild.baseWeapon!==option.loadout.weapon){
-   p.forge.items.push({id:'forge:'+p.forge.nextId++,build:member.meleeBuild});
-   delete member.meleeBuild;
+  const nextGroup={faction:g.faction,tier:g.tier+1,unitId:option.id};
+  if(member.issuedWeapon&&!stockWeaponAllowed(nextGroup,member.issuedWeapon)){
+   grantItem(member.issuedWeapon);delete member.issuedWeapon;
+  }
+  for(const field of ['meleeBuild','rangedBuild']){
+   const build=member[field];
+   if(build&&!memberWeaponBase(build,option.loadout)){
+    stashForgedWeapon(p,build);delete member[field];
+   }
   }
   transfers.unshift(member);
  }
@@ -2482,7 +2544,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   const g=state.player.roster[groupIndex],n=Math.max(0,g.count-(g.wounded||0));
   const groupLoadout=kingdomLoadout(g.faction,g.tier,g.unitId);
   for(let slot=0;slot<n&&troops.length<MAXPARTY;slot++){
-   const loadout=memberBattleLoadout(groupLoadout,g.members[slot]);
+   const loadout=memberBattleLoadout(g,g.members[slot],groupLoadout);
    troops.push({groupIndex,slot,memberId:g.members[slot].id,faction:g.faction,tier:g.tier,unitId:g.unitId,
     loadout,profile:troopCharacter(g,slot,loadout)});
   }
@@ -2517,7 +2579,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   try{localStorage.removeItem('ua-campaign-battle-session-v1')}catch(e){}
   notify('Browser storage is needed for campaign battles.');return;
  }
- window.location.href='campaign-battle.html?campaign=1&v=4.32'+(deploymentPlanner?'&deploy=1':'');
+ window.location.href='campaign-battle.html?campaign=1&v=4.33'+(deploymentPlanner?'&deploy=1':'');
 }
 function skirmish(id,deploymentPlanner=false){
  const party=state?.parties.find(p=>p.id===id&&p.active);
@@ -3263,7 +3325,7 @@ function crossLandmark(place){
 function renderActions(items){return items.map(a=>'<button class="btn'+(a.primary?' primary':'')+'" data-act="'+a.act+'"'+(a.id!==undefined?' data-id="'+a.id+'"':'')+(a.disabled?' disabled':'')+'>'+esc(a.label)+'</button>').join('')}
 const smithyUI=window.UASmithyUI?.create({
  quote:smithyQuote,craft:craftSmithyWeapon,inventory:smithyInventory,equip:equipSmithyWeapon,
- process:processSmithyGear,assign:assignSmithyWeapon,options:smithyOptions,learn:learnSmithyPattern,batch:queueSmithyBatch,
+ process:processSmithyGear,issue:issueSmithyWeapon,options:smithyOptions,learn:learnSmithyPattern,batch:queueSmithyBatch,
  resources:()=>state.player.inventory,refreshCharacter:showCharacter
 });
 function setTownView(name,focusTab=false){
@@ -3453,7 +3515,7 @@ function showFactionDetails(id){
  }).join('');
  const troops=f.troops.map((name,tier)=>'<div><small>Tier '+(tier+1)+'</small><b>'+esc(name)+'</b><small>'+esc(loadoutDescription(kingdomLoadout(id,tier)))+'</small></div>').join('');
  const branches=ARMORY.branchSlots(id).filter(slot=>slot.tier===1);
- const paths=branches.length?'<div class="smallcaps">VALDORIAN PROMOTION PATHS</div><div class="trooptree">'+
+ const paths=branches.length?'<div class="smallcaps">PROMOTION PATHS</div><div class="trooptree">'+
   branches.map(({name,tier,unitId})=>{
    const branch=ARMORY.getBranch(id,tier,unitId),veteran=ARMORY.getBranch(id,2,branch.next);
    return '<div><small>'+esc(unitId==='val-retainer'?'House recruitment':f.troops[0])+'</small><b>'+esc(name)+'</b><small>→ '+esc(veteran.name)+'</small></div>';
@@ -3557,8 +3619,8 @@ function updateTrooperInspector(details){
  const group=state.player.roster[Number(details.dataset.trooperGroup)];
  const slot=Number(details.querySelector('[data-trooper-slot]').value);
  if(!group?.members[slot])return;
- const member=group.members[slot],build=memberBattleLoadout(kingdomLoadout(group.faction,group.tier,group.unitId),member);
- details.querySelector('[data-trooper-stats]').innerHTML=(member.meleeBuild?'<p>'+esc(loadoutDescription(build))+'</p>':'')+
+ const member=group.members[slot],build=memberBattleLoadout(group,member);
+ details.querySelector('[data-trooper-stats]').innerHTML='<p>'+esc(loadoutDescription(build))+'</p>'+
   CHAR_UI.renderStats(troopCharacter(group,slot,build),{readOnly:true});
 }
 function specialistPanel(){
@@ -3603,8 +3665,7 @@ function showParty(){
    '<b tabindex="-1" data-company-group-heading>'+group.count+' × '+esc(troopName(group))+'</b>'+
    '<small class="quantity-meta">'+healthy+' fit · '+wounded+' wounded</small></header>'+
    '<p>'+esc(loadoutDescription(loadout))+'</p><p>'+esc(training)+'</p>'+
-   trooperInspector(group,index)+renderQuantityAction('promote',index)+
-   '<div class="party-kit-actions"><button type="button" class="btn" data-edit-kit="'+index+'">⚒ Design weapon</button></div></article>';
+   trooperInspector(group,index)+renderQuantityAction('promote',index)+'</article>';
  }).join('');
  $('partyModalContent').innerHTML=readiness+specialistPanel()+rest+(cards||'<p>No troops in your company.</p>');
  $('partyPrisonerNotice').textContent='';renderPrisoners();
@@ -3614,74 +3675,6 @@ function loadoutDescription(loadout){
  if(!loadout)return '';
  return [ARMORY.roles[loadout.role].label,loadout.weaponName,loadout.sidearmName?loadout.sidearmName+' sidearm':'',
   loadout.armor+' armor',loadout.shield?loadout.shield+' shield':''].filter(Boolean).join(' · ');
-}
-function selectedArmorySlot(){
- const [tier,unitId]=$('armoryTier').value.split(':');
- return {faction:Number($('armoryFaction').value),tier:Number(tier),unitId};
-}
-function armoryDraft(){
- return {weaponId:$('armoryWeapon').value,style:$('armoryStyle').value,name:$('armoryName').value};
-}
-function previewArmory(){
- const {faction,tier,unitId}=selectedArmorySlot(),loadout=ARMORY.getLoadout(faction,tier,armoryDraft(),unitId);
- if(!loadout)return;
- const stats=loadout.stats;
- $('armoryPreview').innerHTML='<small>'+esc(loadout.name)+'</small><h3>'+esc(loadout.weaponName)+'</h3>'+
-  '<p>'+esc(loadoutDescription(loadout))+'</p><dl><dt>Damage</dt><dd>'+Math.round(stats.weaponDamage*100)+
-  '%</dd><dt>Attack speed</dt><dd>'+Math.round(stats.weaponSpeed*100)+'%</dd></dl>';
-}
-function loadArmorySlot(selection=$('armoryTier').value){
- const faction=Number($('armoryFaction').value);
- const slots=F[faction].troops.map((name,tier)=>({name,tier})).concat(ARMORY.branchSlots(faction));
- const value=({tier,unitId})=>String(tier)+(unitId?':'+unitId:'');
- $('armoryTier').innerHTML=slots.map(slot=>'<option value="'+value(slot)+'">'+esc(slot.name)+'</option>').join('');
- $('armoryTier').value=slots.some(slot=>value(slot)===String(selection))?String(selection):'0';
- const {tier,unitId}=selectedArmorySlot(),standard=ARMORY.getLoadout(faction,tier,null,unitId);
- const saved=state.player.armory[ARMORY.designKey(faction,tier,unitId)];
- $('armoryWeapon').innerHTML=ARMORY.allowedWeapons(faction,tier,unitId).map(id=>'<option value="'+id+'">'+esc(ARMORY.weapons[id].label)+'</option>').join('');
- $('armoryWeapon').value=saved?.weaponId||standard.weaponId;
- $('armoryStyle').value=saved?.style||'balanced';
- $('armoryName').value=saved?.name||'';
- const key=ARMORY.designKey(faction,tier,unitId);
- $('armoryReset').disabled=!saved&&!state.player.forge.troops[key]&&!state.player.forge.rangedTroops[key];
- previewArmory();
-}
-function openArmory(group=state?.player.roster[0]){
- if(!state)return;
- $('armoryFaction').innerHTML=F.map(f=>'<option value="'+f.id+'">'+esc(f.name)+'</option>').join('');
- $('armoryFaction').value=String(group?.faction??state.player.origin);
- $('armoryStyle').innerHTML=Object.entries(ARMORY.styles).map(([id,style])=>'<option value="'+id+'">'+style.label+'</option>').join('');
- loadArmorySlot(group?.unitId?group.tier+':'+group.unitId:String(group?.tier||0));
- openModal('screenArmory');
-}
-function generateWeapon(){
- const {faction,tier,unitId}=selectedArmorySlot();
- const options=ARMORY.allowedWeapons(faction,tier,unitId),styles=Object.keys(ARMORY.styles);
- const pick=list=>list[Math.floor(Math.random()*list.length)];
- const weapon=pick(options);
- $('armoryWeapon').value=weapon;
- $('armoryStyle').value=pick(styles);
- $('armoryName').value=pick(['Dawn','Iron','Storm','Ash','Silver'])+' '+ARMORY.weapons[weapon].label;
- previewArmory();
-}
-function assignWeapon(reset=false){
- const {faction,tier,unitId}=selectedArmorySlot(),key=ARMORY.designKey(faction,tier,unitId),player=state.player;
- const previous=player.armory[key],previousForge=player.forge.troops[key],previousBow=player.forge.rangedTroops[key];
- const design=ARMORY.normalizeDesign(faction,tier,armoryDraft(),unitId);
- if(reset)delete player.armory[key];
- else if(design)player.armory[key]=design;
- else return;
- delete player.forge.troops[key];
- delete player.forge.rangedTroops[key];
- if(!saveGame(true)){
-  if(previous)player.armory[key]=previous;
-  else delete player.armory[key];
-  if(previousForge)player.forge.troops[key]=previousForge;
-  if(previousBow)player.forge.rangedTroops[key]=previousBow;
-  notify('Could not save the troop weapon.');return;
- }
- loadArmorySlot();
- notify(reset?'Standard weapon restored.':'Assigned '+design.name+' to '+troopName({faction,tier,unitId})+'.');
 }
 function showCharacter(){
  if(!state)return;const p=state.player,f=F[p.origin];
@@ -3978,16 +3971,6 @@ button('mapDiscover',()=>{
 button('mapFaction',openFactions);
 button('modalParty',showParty);
 button('modalCharacter',showCharacter);
-button('modalArmory',()=>openArmory());
-button('armoryClose',()=>{closeModal();if(!$('screenParty').classList.contains('hidden'))showParty()});
-button('armoryGenerate',generateWeapon);
-button('armorySave',()=>assignWeapon());
-button('armoryReset',()=>assignWeapon(true));
-$('armoryFaction').addEventListener('change',()=>loadArmorySlot(0));
-$('armoryTier').addEventListener('change',()=>loadArmorySlot());
-$('armoryWeapon').addEventListener('change',previewArmory);
-$('armoryStyle').addEventListener('change',previewArmory);
-$('armoryName').addEventListener('input',previewArmory);
 $('factionGrid').addEventListener('click',e=>{const b=e.target.closest('[data-faction]');if(b)showFactionDetails(Number(b.dataset.faction))});
 $('factionDetail').addEventListener('click',event=>{
  const button=event.target.closest('[data-family-find]');
@@ -4046,8 +4029,6 @@ for(const root of [$('partyModalContent'),$('screenTown')]){
 $('partyModalContent').addEventListener('click',e=>{
  if(handleQuantityClick(e))return;
  if(e.target.closest('[data-field-rest]')){if(fieldRest())showParty();return}
- const edit=e.target.closest('[data-edit-kit]');
- if(edit)openArmory(state.player.roster[Number(edit.dataset.editKit)]);
 });
 $('partyPrisoners').addEventListener('click',e=>handlePrisonerClick(e,false));
 $('characterModalContent').addEventListener('click',event=>{
@@ -4268,7 +4249,7 @@ function init(){
  requestAnimationFrame(frame);
 }
 init();
-window.UACampaignDebug={getState:()=>state,getCamera:()=>camera,newCampaign:startCampaign,loadGame,saveGame,
+if(['localhost','127.0.0.1'].includes(location.hostname)&&new URLSearchParams(location.search).get('debug')==='1')window.UACampaignDebug={getState:()=>state,getCamera:()=>camera,newCampaign:startCampaign,loadGame,saveGame,
  travelTo,advance:stepTravel,stepParties,world:W,showFactionDetails,refreshUI,performSettlementAction,upgradeRoster,skirmish,drawWorld,showScreen,zoomAt,market:townMarket,marketPrice,buyItem,sellResource,sellFood,buildGranary,advanceEconomy,diplomacyTick:diplomacyDay,advanceDay,showTown,factionDiplomacyLabel,chooseCaravanTrade,deliverCaravan};
 })();
 
