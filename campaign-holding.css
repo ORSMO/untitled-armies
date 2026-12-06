@@ -1,0 +1,119 @@
+/* Holding management: compact, tap-first layout for landscape campaign play. */
+#townPanelHolding,#screenSiege{min-width:0;min-height:0}
+#townPanelHolding{height:100%;display:flex;flex-direction:column;overflow:auto}
+#holdingPanel{min-width:0;min-height:0;flex:1 0 auto}
+.holding-shell{display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:7px;width:100%;height:100%;min-width:0;min-height:100%;color:#edf3df}
+.holding-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:2px 3px}
+.holding-heading h2{margin:0;color:#f1dfb2;font:700 clamp(17px,2.4vh,24px)/1.1 Georgia,serif;overflow-wrap:anywhere}
+.holding-eyebrow{color:#c3b487;font-size:9px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.holding-heading-status{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;color:#e5d6aa;font-size:10px;text-align:right}
+.holding-badge{padding:4px 7px;border:1px solid #8e9567;border-radius:20px;background:#344934;color:#e7e5b7}
+.holding-tabs{display:flex;gap:4px;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding:1px}
+.holding-tab{flex:1 0 84px;min-width:62px;min-height:44px;padding:5px 8px;border:1px solid #526c55;border-radius:8px;background:#1d3328;color:#e9e3ca;font-size:11px;font-weight:800;white-space:nowrap;touch-action:manipulation}
+.holding-tab[aria-selected="true"]{border-color:#e4c985;background:#584b30;color:#fff0c8}
+.holding-tab:focus-visible,.holding-button:focus-visible,.holding-slot:focus-visible,.holding-gear-choice:focus-visible,.holding-tree-select:focus-visible{outline:2px solid #f0d48f;outline-offset:2px}
+.holding-content{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;border:1px solid #526851;border-radius:9px;background:linear-gradient(145deg,#172d23,#101e19);scrollbar-width:thin}
+.holding-view{min-width:0;padding:9px;overflow-wrap:anywhere}
+.holding-view[hidden]{display:none!important}
+.holding-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.holding-section-head h3{margin:0;color:#eed9a5;font:700 16px Georgia,serif}
+.holding-section-head p{margin:2px 0 0;color:#b9c9b6;font-size:10px}
+.holding-section-head>.holding-actions{flex:0 0 auto}
+.holding-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:6px 0 8px}
+.holding-stat{display:grid;align-content:center;gap:2px;min-width:0;min-height:44px;padding:5px 7px;border:1px solid #536a4f;border-radius:7px;background:#1c3226}
+.holding-stat b{color:#f0dca9;font-size:13px;overflow-wrap:anywhere}
+.holding-stat small{color:#c0ccb8;font-size:9px;line-height:1.2}
+.holding-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.holding-transfer-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.holding-transfer-columns h4{margin:4px 1px;color:#dfd2a7;font-size:10px}
+.holding-row{display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0;padding:7px;border:1px solid #4f6651;border-radius:8px;background:#1b3025}
+.holding-row-copy{display:grid;gap:3px;min-width:0}
+.holding-row-copy b{color:#f0e2bd;font-size:11px;overflow-wrap:anywhere}
+.holding-row-copy small,.holding-notice{margin:0;color:#bdcbb7;font-size:9px;line-height:1.35;overflow-wrap:anywhere}
+.holding-transfer,.holding-supply-meta{display:flex;align-items:end;justify-content:flex-end;gap:4px;flex-wrap:wrap;flex:0 0 auto}
+.holding-quantity{display:grid;gap:2px;color:#c5d0bd;font-size:9px}
+.holding-quantity input,.holding-draft-fields input,.holding-draft-fields select,.holding-allocation-fields input,.holding-armory-action input,.holding-armory-action select,.holding-refit select,.holding-refit input{width:100%;min-width:0;min-height:44px;padding:5px 7px;border:1px solid #5f765e;border-radius:6px;background:#10231b;color:#f1eddb;font:600 16px system-ui}
+.holding-quantity input{width:56px;min-height:44px;text-align:center}
+.holding-button{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:6px 9px;border:1px solid #718467;border-radius:7px;background:#294436;color:#f2ecd8;font-size:10px;font-weight:800;text-align:center;white-space:normal;touch-action:manipulation}
+.holding-button:hover:not(:disabled){border-color:#e2c783;background:#38563f}
+.holding-button:disabled{opacity:.48;cursor:default}
+.holding-button.holding-small{min-height:40px;padding:5px 8px}
+.holding-button.holding-primary{border-color:#dbc17e;background:#8b7247;color:#fff4d1}
+.holding-notice{padding:5px 7px;border:1px solid #56654c;border-radius:6px;background:#182b21}
+.holding-notice-warning{border-color:#99744e;background:#392c1f;color:#f1d0a6}
+.holding-notice-muted{border:0;background:transparent;padding:2px 1px;color:#9eaf9e}
+.holding-empty{margin:4px 0;color:#aebead;font-size:10px}
+.holding-live{min-height:1em;margin-top:6px;color:#f3d9a1;font-size:10px}
+.holding-armory-layout{display:grid;grid-template-columns:minmax(135px,.75fr) minmax(0,2fr);gap:7px;align-items:start}
+.holding-design-tree,.holding-draft,.holding-refit,.holding-armory-action,.holding-quote{min-width:0;padding:7px;border:1px solid #52694f;border-radius:8px;background:#172b21}
+.holding-design-tree h4,.holding-draft h4,.holding-gear-editor h4,.holding-quote h4,.holding-refit h4,.holding-armory-action h4{margin:0 0 5px;color:#e9d8aa;font:700 12px Georgia,serif}
+.holding-design-tree>ul,.holding-tree-node ul{list-style:none;padding-left:9px;margin:3px 0}
+.holding-tree-node{min-width:0;border-left:1px solid #49634b;padding-left:4px}
+.holding-tree-select{display:grid;width:100%;min-width:0;gap:2px;margin:2px 0;padding:5px 6px;border:1px solid transparent;border-radius:6px;background:#1d3529;color:#e9eddd;text-align:left;touch-action:manipulation}
+.holding-tree-select[aria-current="true"]{border-color:#dabf7a;background:#453d2a}
+.holding-tree-select span,.holding-tree-select small{overflow-wrap:anywhere}
+.holding-tree-select span{font-size:10px;font-weight:800}
+.holding-tree-select small{color:#b6c4b1;font-size:8px}
+.holding-design-main{display:grid;gap:6px;min-width:0}
+.holding-draft-fields{display:grid;grid-template-columns:1.2fr 1fr;gap:5px}
+.holding-draft-fields label,.holding-refit label,.holding-armory-action label{display:grid;gap:3px;min-width:0;color:#d4d7bf;font-size:9px;font-weight:750}
+.holding-parent-field{grid-column:1/-1}
+.holding-allocation-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:6px 0;padding:6px;border:1px solid #455b47;border-radius:7px}
+.holding-allocation-fields legend{padding:0 4px;color:#decf9f;font-size:9px;font-weight:800}
+.holding-allocation{display:grid;gap:2px;min-width:0;color:#cbd2c0;font-size:8px}
+.holding-allocation-fields input{min-height:36px;font-size:14px;text-align:center}
+.holding-points .holding-stats{grid-template-columns:repeat(3,minmax(0,1fr));margin:5px 0}
+.holding-gear-editor{display:grid;gap:5px;margin:6px 0}
+.holding-slot-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.holding-slot{display:grid;align-content:start;gap:2px;min-width:0;min-height:48px;padding:5px;border:1px solid #506850;border-radius:6px;background:#20372a;color:#eee8d4;text-align:left;touch-action:manipulation}
+.holding-slot.is-selected{border-color:#e2c882;background:#51452d}
+.holding-slot b{font-size:9px;overflow-wrap:anywhere}
+.holding-slot small{color:#b5c5b2;font-size:8px;line-height:1.15;overflow-wrap:anywhere}
+.holding-gear-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;max-height:144px;overflow:auto;overscroll-behavior:contain}
+.holding-gear-choice{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;min-height:44px;padding:5px 7px;border:1px solid #53674f;border-radius:6px;background:#1b3025;color:#e9edda;text-align:left;touch-action:manipulation}
+.holding-gear-choice>span{display:grid;gap:2px;min-width:0}
+.holding-gear-choice b{font-size:9px;overflow-wrap:anywhere}
+.holding-gear-choice small{color:#b8c5b1;font-size:8px;line-height:1.2;overflow-wrap:anywhere}
+.holding-gear-choice.is-equipped{border-color:#c5b879}
+.holding-gear-choice:disabled{opacity:.45}
+.holding-quote{margin-top:5px;border-color:#857548;background:linear-gradient(130deg,#302f23,#182b21)}
+.holding-gear-preview{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0}
+.holding-gear-preview span{padding:4px 6px;border:1px solid #53664e;border-radius:5px;background:#192c21;color:#eee2bc;font-size:9px}
+.holding-gear-preview small{display:block;color:#b7c5b2}
+.holding-quote .holding-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.holding-errors{margin:5px 0;padding-left:18px;color:#ffd2b8;font-size:9px}
+.holding-actions{display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:wrap}
+.holding-armory-action,.holding-refit{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:5px}
+.holding-armory-action h4,.holding-refit h4{grid-column:1/-1;margin-bottom:0}
+.holding-refit{grid-template-columns:minmax(0,1fr) 90px}
+.holding-armory-action .holding-notice,.holding-refit .holding-notice{grid-column:1/-1}
+.holding-siege-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0}
+.holding-siege-sides article{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px;border:1px solid #53674f;border-radius:7px;background:#1b3025;color:#d9ddc9;font-size:10px}
+.holding-siege-sides article span{color:#efdba7;font-weight:800}
+.holding-siege-events{max-height:120px;overflow:auto;padding-left:20px;color:#c5cfbd;font-size:9px}
+.holding-siege-action{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:5px;align-items:center;min-width:0}
+.holding-cost{align-self:center;color:#e5d5a5;font-size:9px;text-align:center}
+.siege-dialog-content{max-height:100%;overflow:auto;padding:10px}
+.siege-dialog-content .holding-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(orientation:landscape) and (max-width:740px){
+ .holding-shell{gap:4px}.holding-heading{padding:0}.holding-heading h2{font-size:16px}.holding-eyebrow{font-size:8px}.holding-heading-status{font-size:8px}
+ .holding-tab{flex:1 0 68px;min-height:44px;padding:4px 5px;font-size:9px}
+ .holding-view{padding:6px}.holding-section-head{margin-bottom:5px}.holding-section-head h3{font-size:14px}.holding-section-head p{font-size:9px}
+ .holding-stats{gap:3px;margin:4px 0 6px}.holding-stat{min-height:40px;padding:4px}.holding-stat b{font-size:11px}.holding-stat small{font-size:8px}
+ .holding-list{grid-template-columns:1fr;gap:4px}.holding-transfer-columns{grid-template-columns:1fr}.holding-row{padding:5px}.holding-row-copy b{font-size:10px}.holding-transfer,.holding-supply-meta{gap:3px}
+ .holding-siege-action{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}
+ .holding-armory-layout{grid-template-columns:minmax(104px,.62fr) minmax(0,2fr);gap:5px}.holding-design-tree,.holding-draft,.holding-refit,.holding-armory-action,.holding-quote{padding:5px}
+ .holding-design-tree h4,.holding-draft h4,.holding-gear-editor h4,.holding-quote h4{font-size:11px}
+ .holding-gear-options{max-height:108px;grid-template-columns:repeat(2,minmax(0,1fr))}.holding-slot{min-height:44px;padding:4px}.holding-slot-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .holding-button.holding-small{min-height:44px}.holding-heading-status .holding-badge{padding:3px 5px}
+}
+@media(orientation:landscape) and (max-width:560px){
+ .holding-armory-layout{grid-template-columns:1fr}.holding-design-tree{max-height:92px;overflow:auto}.holding-design-tree>ul{display:flex;gap:4px;overflow:auto;padding:0}.holding-tree-node{flex:0 0 110px;border:0;padding:0}
+ .holding-slot-list{grid-template-columns:repeat(3,minmax(0,1fr))}.holding-gear-options{max-height:96px}.holding-allocation-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .holding-section-head>.holding-actions{gap:3px}.holding-section-head>.holding-actions .holding-button{font-size:8px;padding:4px 6px}
+}
+@media(orientation:landscape) and (max-height:370px){
+ .holding-shell{gap:3px}.holding-tab{min-height:44px}.holding-view{padding:5px}.holding-stat{min-height:36px}.holding-gear-options{max-height:82px}.holding-design-tree{max-height:72px}
+ .holding-button{min-height:44px}.holding-quantity input{min-height:44px}
+}
+@media(orientation:portrait){.holding-shell{min-height:100%;}.holding-armory-layout{grid-template-columns:1fr}.holding-design-tree{max-height:180px;overflow:auto}}

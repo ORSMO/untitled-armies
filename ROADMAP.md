@@ -2,6 +2,10 @@
 
 The immediate priority is the campaign loop: recruit, fight, recover, and improve the company. Side quests follow after that loop is tested in landscape on a phone.
 
+## Owned settlement pilot
+
+Cormorant Hold connects a charter and playable siege to the first player-owned Armory, garrison, and defensive battle. Faction recruits can earn training before the player holds a castle. Promotions and troop equipment changes require a visit to the player's own Armory. Public smithies still make equipment for the hero, and workshops can supply stock.
+
 ## 1. Party and promotions
 
 - Hire and promote selected quantities. Show available recruits, healthy troops, wounded troops, training progress, price, and wages.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0e1816">
-<title>Untitled Armies — Battle · V4.33</title>
+<title>Untitled Armies — Battle · V4.34</title>
 <style>
 :root{color-scheme:dark;--paper:#ecf5e6;--muted:#97aaa1;--accent:#8fecbe;--card:#182725;--edge:#365247}
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0c1514;color:var(--paper);font:500 14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overscroll-behavior:none}
@@ -837,6 +837,11 @@ function createPracticeSession(){
   inventory:{arrows:24}
  };
 }
+function validSiege(session){
+ const siege=session?.siege;
+ return Number.isSafeInteger(siege?.siteId)&&siege.siteId>=0&&
+  ['assault','defend'].includes(siege.mode)&&session.partyId===-80000-siege.siteId;
+}
 const campaignSession=(()=>{
  if(practiceMode)return createPracticeSession();
  try{
@@ -845,17 +850,23 @@ const campaignSession=(()=>{
   const campaign=JSON.parse(localStorage.getItem('ua-campaign-v1')||'null');
   const hideout=raw?.kind==='bandit'&&Number.isSafeInteger(raw.campAssaultId)&&raw.campAssaultId>=0&&
    raw.partyId===-50000-raw.campAssaultId;
-  if(raw?.status!=='active'||!Array.isArray(raw.troops)||!Number.isSafeInteger(raw.partyId)||(raw.partyId<0&&!hideout)||
+  if(raw?.status!=='active'||!Array.isArray(raw.troops)||!Number.isSafeInteger(raw.partyId)||
+     (raw.partyId<0&&!hideout&&!validSiege(raw))||(raw.siege&&!validSiege(raw))||
      !raw.sessionId||raw.sessionId!==campaign?.pendingBattleId)return null;
   return raw;
  }catch(e){return null}
 })();
 const campaignMode=!!campaignSession;
 if(!campaignMode){window.location.replace('index.html');return}
+const siegeBattle=!practiceMode&&validSiege(campaignSession)?campaignSession.siege:null;
+const siegeAttacker=siegeBattle?.mode==='defend'?'foe':'friend';
+const battleForward=team=>team===siegeAttacker?1:-1;
+const siegeCaptureSeconds=12,siegeDefenseSeconds=150;
+let siegeClaim=0;
 if(!practiceMode)try{
  const result=JSON.parse(localStorage.getItem(battleResultKey)||'null');
  if(result?.sessionId===campaignSession.sessionId){
-  window.location.replace('index.html?battleReturn=1&v=4.33');return;
+  window.location.replace('index.html?battleReturn=1&v=4.34');return;
  }
 }catch(e){}
 let campaignReported=false,campaignControlMode='auto',heroPointer=null;
@@ -896,7 +907,7 @@ let heroMoveTap=null;
 const portrait=window.matchMedia('(orientation: portrait)');
 let campaignOrdersOpen=false;
 document.body.classList.add('campaign-battle');
-document.querySelector('#battleSubtitle').textContent=practiceMode?'Practice battle':'Campaign battle';
+document.querySelector('#battleSubtitle').textContent=practiceMode?'Practice battle':siegeBattle?'Castle siege':'Campaign battle';
 if(practiceMode){
  document.querySelector('#campaignBattleExit').textContent='Setup';
  document.querySelector('#campaignBattleReturn').textContent='⮐ Return to setup';
@@ -1177,7 +1188,7 @@ function throwCampaignRock(){
  campaignStonesRemaining--;s.rangedCooldown=.72;s.stamina=Math.max(0,s.stamina-4);refreshHeroControls();
 }
 function campaignFormation(team,kits){
- const h=home(team),front=team==='friend'?1:-1,positions=[];
+ const h=home(team),front=battleForward(team),positions=[];
  const infantryPresent=kits.some(kit=>kit.unitRole==='infantry');
  const footPresent=kits.some(kit=>kit.unitRole==='infantry'||kit.unitRole==='archer');
  const splitWings=kits.some(kit=>kit.unitRole==='cavalry')&&kits.some(kit=>kit.unitRole==='horseArcher');
@@ -1294,13 +1305,16 @@ function recoveredEnemyGear(winner){
 function campaignDeploy(s,slot,team,kit){
  const {stats,rangedStats,meleeBuild,...equipment}=kit;
  Object.assign(s,equipment);
+ if(siegeBattle){s.facing=battleForward(team);s.faceAngle=s.facing===1?0:Math.PI}
  s.campaignSource=slot.groupIndex;
  s.campaignSlot=slot.slot;
+ s.campaignMember=slot.memberId;
  s.campaignFaction=slot.faction;
  s.campaignTier=slot.tier;
  s.battleStartingRole=kit.unitRole;
- setFighterTraining(s,team,slot.slot,slot.tier===2?'veteran':slot.tier===1?'trained':'recruit',
-   slot.tier===2?'expert':slot.tier===1?'practiced':'novice');
+ const combatTier=slot.combatTier??slot.tier;
+ setFighterTraining(s,team,slot.slot,combatTier===2?'veteran':combatTier===1?'trained':'recruit',
+   combatTier===2?'expert':combatTier===1?'practiced':'novice');
  s.hp=s.maxHp=campaignStat(stats?.hp,s.maxHp,1.5,5);
  s.skill=campaignStat(stats?.skill,s.skill,10,98);
  s.disc=campaignStat(stats?.discipline,s.disc,15,98);
@@ -1319,9 +1333,11 @@ function campaignDeploy(s,slot,team,kit){
  }
  initializeRangedEquipment(s);initMount(s);
 }
-function separateDeploymentPositions(positions,kits){
+function separateDeploymentPositions(positions,kits,bounds={minX:24,minY:24,maxX:W-24,maxY:H-24}){
  const placed=[];
- for(const [index,point] of positions.entries()){
+ for(const [index,initial] of positions.entries()){
+  const point=siegeBattle?{x:clamp(initial.x,bounds.minX,bounds.maxX),
+   y:clamp(initial.y,bounds.minY,bounds.maxY)}:initial;
   const mounted=['cavalry','horseArcher'].includes(kits[index].unitRole);
   const clearance=mounted?16:12;
   const fits=position=>obstaclePathClear(position,position,clearance)&&
@@ -1332,11 +1348,12 @@ function separateDeploymentPositions(positions,kits){
    for(let radius=25;!position&&radius<=350;radius+=25){
     for(let direction=0;direction<16;direction++){
      const angle=direction*Math.PI/8;
-     const candidate={x:clamp(point.x+Math.cos(angle)*radius,24,W-24),y:clamp(point.y+Math.sin(angle)*radius,24,H-24)};
+     const candidate={x:clamp(point.x+Math.cos(angle)*radius,bounds.minX,bounds.maxX),
+      y:clamp(point.y+Math.sin(angle)*radius,bounds.minY,bounds.maxY)};
      if(fits(candidate)){position=candidate;break}
     }
    }
-   position=position||safeTerrainPoint(point,{minX:24,minY:24,maxX:W-24,maxY:H-24},clearance)||point;
+   position=position||safeTerrainPoint(point,bounds,clearance)||point;
   }
   positions[index]=position;placed.push({...position,mounted});
  }
@@ -1344,7 +1361,7 @@ function separateDeploymentPositions(positions,kits){
 function deployCampaignArmy(team,roster){
  const kits=roster.map(slot=>campaignEquipment(slot,team));
  const positions=campaignFormation(team,kits);
- separateDeploymentPositions(positions,kits);
+ separateDeploymentPositions(positions,kits,siegeBattle?siegeDeploymentBounds(team):undefined);
  return roster.map((slot,index)=>{
   const unit=create(team,index,positions[index]);
   const role=kits[index].unitRole;
@@ -1358,6 +1375,13 @@ function deployCampaignArmy(team,roster){
 }
 function campaignEnemyRoster(){
  const count=clamp(Math.floor(campaignSession.enemyCount)||1,1,50);
+ if(siegeBattle&&Array.isArray(siegeBattle.enemyTroops)){
+  const slots=siegeBattle.enemyTroops.slice(0,50).filter(row=>
+   Number.isInteger(row?.faction)&&row.faction>=0&&row.faction<=9&&
+   Number.isInteger(row.tier)&&row.tier>=0&&row.tier<=2
+  ).map((row,slot)=>({...row,groupIndex:-1,slot}));
+  if(slots.length)return slots;
+ }
  if(campaignSession.kind==='bandit'&&campaignSession.banditProfileId){
   const profiles=window.UACampaignBanditProfiles;
   return profiles.generate({profileId:campaignSession.banditProfileId,terrainKind:campaignSession.terrainKind,
@@ -1365,7 +1389,7 @@ function campaignEnemyRoster(){
  }
  return Array.from({length:count},(_,slot)=>{
   let tier=0;
-  if(campaignSession.kind==='patrol'){
+  if(siegeBattle||campaignSession.kind==='patrol'){
    const rank=slot%10;
    tier=rank===4||rank===9?2:rank>=2&&rank<=6?1:0;
   }else if(slot%6===3||slot%6===4)tier=1;
@@ -1378,7 +1402,7 @@ function campaignRecord(outcome){
  // Only fighters created on the field count here. Campaign reserves and
  // troops already wounded before the battle never enter the friends list.
  const entries=friends.map(s=>({
-  groupIndex:s.campaignSource,slot:s.campaignSlot,
+  groupIndex:s.campaignSource,slot:s.campaignSlot,memberId:s.campaignMember,
   faction:s.campaignFaction,tier:s.campaignTier,
   engaged:!!(s.campaignContact||s.attackCount||s.fired||s.chargeHits||s.braceStops),
   result:s.surrendered?'surrendered':s.routed?'escaped':
@@ -1399,6 +1423,8 @@ function campaignRecord(outcome){
    stonesSpent:Math.max(0,(campaignSession.inventory?.stones||0)-campaignStonesRemaining),
   enemyInitial:campaignSession.enemyCount,originalTroops:entries.length,
   enemyLoot:recoveredEnemyGear(winner),heroPractice};
+ if(siegeBattle)data.siege={siteId:siegeBattle.siteId,mode:siegeBattle.mode,
+  breached:siegeBattle.breached===true,objective:outcome?.siegeObjective||'combat'};
  try{
   let previous=null;
   try{previous=JSON.parse(localStorage.getItem(battleResultKey)||'null')}catch(e){}
@@ -1411,7 +1437,7 @@ function campaignReturn(){
  if(deployment.active){cancelDeployment();return}
  if(practiceMode){window.location.href='battle-practice.html?'+battleParams.toString();return}
  campaignRecord(battleOutcome);
- if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.33';
+ if(campaignReported)window.location.href='index.html?battleReturn=1&v=4.34';
 }
 let realisticBattle=false,battleOutcome=null;
  let battleCollapseSince={friend:null,foe:null};
@@ -1818,10 +1844,11 @@ function home(team){
  }
 function create(team,i,p){const discipline=team==='friend'?Math.round(27+rnd(i+12)*69):Math.round(29+rnd(i+67)*58);const soldier={id:nextId++,team,x:p.x,y:p.y,tx:p.x,ty:p.y,anchorX:p.x,anchorY:p.y,disc:discipline,...equipmentFor(team,i),attack:null,braceReady:0,braceThreatId:null,braceStops:0,braceCount:0,lastCommanderOrder:null,currentCommanderOrder:'attack',pendingCommanderOrder:null,gallop:0,chargeCooldown:0,chargeHits:0,guardActive:false,guardHold:0,guardBreak:0,stagger:0,knockVX:0,knockVY:0,shieldRecoil:0,impactLean:0,guardBreakFlash:0,stress:team==='friend'?0:Math.round(4+rnd(i+101)*10),surrendered:false,woundedOut:false,fatal:false,brokenAt:-1,rallies:0,hp:3,maxHp:3,stamina:100,maxStamina:100,recoveryDelay:0,attackCount:0,speed:42+rnd(i+44)*20,phase:i*2.04,cooldown:rnd(i+13)*.35,decision:1.5+rnd(i+16)*1.3,broken:false,dead:false,routed:false,vx:0,vy:0,facing:team==='friend'?1:-1,faceAngle:team==='friend'?0:Math.PI,targetId:null,engageSlot:0,escapeAngle:0,hitFlash:0};setFighterTraining(soldier,team,i);initializeRangedEquipment(soldier);initMount(soldier);return soldier;}
 function createCommander(team){
-  const h=home(team),rear=team==='friend'?-1:1;
+  const h=home(team),rear=-battleForward(team);
   const post={x:clamp(h.x+rear*125,30,W-30),y:clamp(h.y-40,30,H-30)};
   const position=safeTerrainPoint(post,{minX:30,minY:30,maxX:W-30,maxY:H-30},12)||post;
   const c=create(team,50,position);
+  if(siegeBattle){c.facing=battleForward(team);c.faceAngle=c.facing===1?0:Math.PI}
   Object.assign(c,{isCommander:true,unitRole:'infantry',weapon:'sword',
    shield:'round',armor:'mail',ranged:null,leadership:team==='friend'?84:76,
    experience:'veteran',skill:76,disc:92,stamina:100,maxStamina:100,
@@ -1866,14 +1893,16 @@ function focusArmy(){
    ' · Commander '+(commanders.foe?.dead?'fallen':'alive');
  }
 }
-function determineBattleOutcome(){
+function determineBattleOutcome(dt){
  if(!realisticBattle||battleOutcome)return battleOutcome;
  const friend=battleTally('friend'),foe=battleTally('foe');
  const friendFighting=friend.standing+(campaignMode&&heroCanAct()?1:0);
  const foeLeader=commanders.foe;
  const foeFighting=foe.standing+(campaignMode&&foeLeader&&!foeLeader.dead&&!foeLeader.routed&&!foeLeader.broken?1:0);
  if(friendFighting>0&&foeFighting>0){
-  battleCollapseSince.friend=null;battleCollapseSince.foe=null;return null;
+  battleCollapseSince.friend=null;battleCollapseSince.foe=null;
+  const result=siegeBattle&&updateSiegeObjective(dt);
+  return result?finishBattle(result.winner,result.reason,friend,foe,result.objective):null;
  }
  // A momentary complete rout is not necessarily a victory: disciplined
  // broken soldiers may rally if their commander is still nearby. Give them
@@ -1894,13 +1923,17 @@ function determineBattleOutcome(){
   wiped.surrendered>0||wiped.escaped>0||wiped.shaken>0?
   (winner==='friend'?'Enemy':'Friendly')+' cohesion collapsed through casualties, routs and surrender':
   'All opposing combatants were incapacitated';
- battleOutcome={winner,reason,seconds:t,friend,foe,
+ return finishBattle(winner,reason,friend,foe);
+}
+function finishBattle(winner,reason,friend,foe,siegeObjective){
+ battleOutcome={winner,reason,seconds:t,friend,foe,siegeObjective,
   rosters:{friend:battleRoster('friend'),foe:battleRoster('foe')}};
  refreshBattleRulesUI();updateUI();
  return battleOutcome;
 }
 function populate(){
  setTerrain(terrainPreset);
+ siegeClaim=0;
  campaignMarches.clear();campaignFormations.clear();formationDestination=null;setFormationPlacementPrompt(false);
   t=0;battleOutcome=null;battleCollapseSince={friend:null,foe:null};heroPractice={};heroMountedDistance=0;refreshBattleRulesUI();
   nextId=0;nextSwingId=1;nextEngagementPlan=0;formationType='block';enemyFormationType='block';enemyCommand='auto';enemyMovePending=false;setFormationMenu(false);
@@ -1965,13 +1998,16 @@ function populate(){
      'stressTest','terrainPreset','battleRules','reset'].forEach(id=>{
       const control=document.getElementById(id);if(control)control.disabled=true;
      });
-   document.querySelector('#campaignBattleTitle').textContent='⚔ '+campaignSession.playerName+
-    ' vs '+(campaignSession.enemyCommanderName||(campaignSession.kind==='bandit'?(campaignSession.banditName||'Outlaws'):campaignSession.kind==='patrol'?'Patrol':'Caravan'));
+   document.querySelector('#campaignBattleTitle').textContent=siegeBattle?
+    (siegeAttacker==='friend'?'Assault · ':'Defend · ')+(siegeBattle.siteName||'Castle'):
+    '⚔ '+campaignSession.playerName+' vs '+(campaignSession.enemyCommanderName||
+    (campaignSession.kind==='bandit'?(campaignSession.banditName||'Outlaws'):campaignSession.kind==='patrol'?'Patrol':'Caravan'));
    const title=document.querySelector('#campaignBattleTitle');
    title.title=title.textContent;
    document.querySelector('#campaignBattleHeroHealth').textContent='Hero '+Math.round(health)+'%';
    setCampaignControlMode('auto');
-   document.querySelector('#campaignBattleTerrain').textContent=terrainField.name||terrainLabels[terrainPreset];
+   if(siegeBattle)renderSiegeStatus();
+   else document.querySelector('#campaignBattleTerrain').textContent=terrainField.name||terrainLabels[terrainPreset];
   }
   commanderBrains.friend=newBrain(commanderBrains.friend.personality,commanderBrains.friend.intent,commanderBrains.friend.lineStyle);
   commanderBrains.foe=newBrain(commanderBrains.foe.personality,commanderBrains.foe.intent,commanderBrains.foe.lineStyle);
@@ -2278,6 +2314,13 @@ function decideCommander(team,dt){
   brain.orders=attackOrders;brain.tactics=null;brain.terrainPlan=null;brain.marches.clear();
   updateCommanderUI();return;
  }
+ if(siegeBattle){
+  brain.phase=team===siegeAttacker?'advance':'hold';
+  brain.news=team===siegeAttacker?'Advancing on the courtyard':'Defending the courtyard';
+  brain.orders=attackOrders;
+  brain.tactics=null;brain.terrainPlan=null;brain.marches.clear();
+  return;
+ }
  const troops=living(team==='friend'?friends:foes);
  const enemies=living(team==='friend'?foes:friends);
  const ownCenter=troopCenter(troops,home(team)),enemyCenter=troopCenter(enemies,home(team==='friend'?'foe':'friend'));
@@ -2507,8 +2550,13 @@ function rotateFormationSlots(slots,angle){
  const cos=Math.cos(angle),sin=Math.sin(angle);
  return slots.map(({unit,x,y})=>({unit,x:x*cos-y*sin,y:x*sin+y*cos}));
 }
+function siegeDeploymentBounds(team){
+ const {left,right,top,bottom}=terrainField.fort;
+ return siegeAttacker===team?{minX:24,minY:95,maxX:left-58,maxY:H-95}:
+  {minX:left+62,minY:top+53,maxX:right-60,maxY:bottom-53};
+}
 function deploymentZone(){
- return {minX:24,minY:24,maxX:W*.42,maxY:H-24};
+ return siegeBattle?siegeDeploymentBounds('friend'):{minX:24,minY:24,maxX:W*.42,maxY:H-24};
 }
 function deploymentUnits(id){
  return friends.filter(unit=>String(unit.campaignSource)===id);
@@ -2611,7 +2659,8 @@ function layoutDeployment(){
  deployment.layoutValid=true;
  const hero=commanders.friend;
  const heroSpot=safeTerrainPoint(hero,deploymentZone(),11);
- if(heroSpot)applyDeploymentPositions([{unit:hero,...heroSpot,heading:0}]);
+ if(heroSpot)applyDeploymentPositions([{unit:hero,...heroSpot,
+  heading:battleForward('friend')===1?0:Math.PI}]);
  const occupied=[hero];
  const groups=Array.from(deployment.groups.values()).sort((a,b)=>Number(!!b.placement)-Number(!!a.placement));
  for(const group of groups){
@@ -2760,7 +2809,7 @@ function cancelDeployment(){
   updateDeploymentNotice('Could not return to the encounter. Check browser storage and try again.');
   return false;
  }
- window.location.href='index.html?battleReturn=1&v=4.33';
+ window.location.href='index.html?battleReturn=1&v=4.34';
  return true;
 }
 function assignNearbyFormationSlots(slots,center,shape){
@@ -2832,6 +2881,7 @@ function beginCampaignMarch(order,destination,group=selectedGroup){
   return {x:rock.x,y:rock.y,rx:rock.rx*scale,ry:rock.ry*scale};
  });
  const anchor=redirectSlots?from:battleNavigation.projectPoint(from,obstacles,bounds);
+ const crossing=!!(siegeBattle&&anchor&&destination&&insideCastle(anchor)!==insideCastle(destination));
  let path=anchor&&battleNavigation.findPath(anchor,destination||anchor,obstacles,bounds);
  if(path?.length&&destination&&terrainField.trees.length){
   const start=safeTerrainPoint(anchor,bounds,11),end=safeTerrainPoint(path[path.length-1],bounds,11);
@@ -2848,7 +2898,7 @@ function beginCampaignMarch(order,destination,group=selectedGroup){
  }
  const target=destination?{x:destination.x,y:destination.y}:null;
  if(redirectSlots){
-  Object.assign(previous,{order,path,index:0,destination:target});
+  Object.assign(previous,{order,path,index:0,destination:target,crossing});
   generalOrders[group]=order;
  }else{
   if(shape!=='current')assignNearbyFormationSlots(slots,anchor,shape);
@@ -2856,7 +2906,7 @@ function beginCampaignMarch(order,destination,group=selectedGroup){
    campaignMarches.clear();
    generalOrders={all:order,infantry:null,archer:null,cavalry:null,horseArcher:null,reserve:null};
   }else generalOrders[group]=order;
-  campaignMarches.set(group,{order,shape,anchor,path,index:0,slots,heading,radius,obstacles,destination:target});
+  campaignMarches.set(group,{order,shape,anchor,path,index:0,slots,heading,radius,obstacles,destination:target,crossing});
  }
  nextEngagementPlan=0;
  const end=path[path.length-1];
@@ -2888,6 +2938,23 @@ function advanceCampaignMarches(dt){
   if(generalOrders[group]!==march.order){campaignMarches.delete(group);continue}
   let slots=march.slots.filter(({unit})=>marchReadyTroop(unit)&&marchingGroup(unit)===group);
   if(!slots.length){campaignMarches.delete(group);continue}
+  if(march.crossing){
+   const {left,right,top,bottom}=terrainField.fort;
+   const destination=march.destination,inCourt=insideCastle(destination);
+   const minX=inCourt?left+45:destination.x>=right?right+45:24;
+   const maxX=inCourt?right-45:destination.x<=left?left-45:W-24;
+   const minY=inCourt?top+40:destination.y>=bottom?bottom+40:24;
+   const maxY=inCourt?bottom-40:destination.y<=top?top-40:H-24;
+   const positions=slots.map(({unit,x,y})=>({unit,
+    x:clamp(destination.x+x,minX,maxX),y:clamp(destination.y+y,minY,maxY)}));
+   const converged=positions.every(({unit,x,y})=>Math.hypot(unit.x-x,unit.y-y)<22);
+   const contact=march.order==='attack'&&slots.some(({unit})=>enemies.some(enemy=>
+    Math.hypot(enemy.x-unit.x,enemy.y-unit.y)<68&&obstaclePathClear(unit,enemy,0)));
+   if(march.order==='attack'&&(converged||contact)){campaignMarches.delete(group);continue}
+   // Follow each slot through a real opening, then restore the shape on the far side.
+   for(const {unit,x,y} of positions)targets.set(unit,{x,y,speed:troopMarchSpeed,heading:march.heading});
+   continue;
+  }
   if(march.order==='attack'&&(march.index>=march.path.length||
      slots.some(({unit})=>enemies.some(enemy=>Math.hypot(enemy.x-unit.x,enemy.y-unit.y)<75)))){
    campaignMarches.delete(group);continue;
@@ -3003,7 +3070,7 @@ function avoidCombatCrowd(s,goal,target){
  }
  function updateFacing(s,target,dist,dt,formationAngle){
   // Maintain the army's forward direction until an enemy gets close enough.
-  const forward=formationAngle??(s.team==='friend'?0:Math.PI);
+ const forward=formationAngle??(battleForward(s.team)===1?0:Math.PI);
   let angle=forward;
   if(target&&dist<=facingNoticeRange){
    angle=Math.atan2(target.y-s.y,target.x-s.x);
@@ -3012,6 +3079,11 @@ function avoidCombatCrowd(s,goal,target){
  }
  // For panic, compare escape lanes; prioritize moving to safety without crossing enemy positions.
  function fleeFromEnemies(s,dt){
+ if(siegeBattle){
+  approach(s,14,terrainField.fort.openings[0].y,dt,1.95);
+  if(s.x<=15)s.routed=true;
+  return;
+ }
   const side=s.team==='friend'?-1:1;
   const threats=opponents(s).filter(e=>!e.dead&&!e.broken&&!e.routed);
   const lanes=[0,-.35,.35,-.7,.7,-1.05,1.05,-1.36,1.36];
@@ -3262,7 +3334,8 @@ function beginAttack(s,target){
  if(s.attack||s.cooldown>0||s.guardActive||s.stagger>0||s.guardBreak>0||
     (isPolearm(s)&&s.braceReady>=.55&&s.braceThreatId!=null))return false;
  const weapon=meleeWeaponProfile(s);
- if(!target||Math.hypot(target.x-s.x,target.y-s.y)>weapon.reach+9)return false;
+ if(!target||Math.hypot(target.x-s.x,target.y-s.y)>weapon.reach+9||
+    siegeBattle&&!obstaclePathClear(s,target,0))return false;
  const name=chooseCombatMove(s,target);
  if(!name)return false;
  const move=attackMoves[name],actor=meleeActor(s);
@@ -3489,7 +3562,7 @@ function scanWeaponArc(s,a,from,to){
  const enemies=opponents(s);
  for(const e of enemies){
   if(e.dead||e.routed||e.broken||a.hitIds.has(e.id))continue;
-  if(Math.hypot(e.x-s.x,e.y-s.y)>a.reach+13)continue;
+  if(Math.hypot(e.x-s.x,e.y-s.y)>a.reach+13||siegeBattle&&!obstaclePathClear(s,e,0))continue;
   let first=Infinity;
   for(let n=0;n<=samples;n++){
    const p=from+(to-from)*n/samples;
@@ -3652,15 +3725,101 @@ let terrainPreset=campaignTerrain[campaignSession.terrainContext?.theme||campaig
 let terrainField,terrainRouting,terrainArt,battleObstacles;
 const terrainModes=['plain','ridge','forest','mud','river','rocks','mixed','woodedRidge'];
 const terrainLabels={plain:'Open valley',ridge:'Hill and ridge',forest:'Woodland',mud:'Muddy ground',river:'River and fords',rocks:'Rocky outcrop',mixed:'Mixed terrain',woodedRidge:'Wooded ridge and ford'};
+function createSiegeField(){
+ const left=550,right=1250,top=172,bottom=728,gate=450,breached=siegeBattle.breached===true;
+ const courtyard={x:850,y:460,radius:118};
+ const openings=[{y:gate,width:102,label:'Gate'}];
+ if(breached)openings.push({y:635,width:116,label:'Breach'});
+ const walls=[
+  {x:left,y:top,length:right-left,horizontal:true},
+  {x:left,y:bottom,length:right-left,horizontal:true},
+  {x:right,y:top,length:bottom-top},
+  {x:left,y:top,length:370-top},
+  {x:left,y:530,length:(breached?551:bottom)-530}
+ ];
+ if(breached)walls.push({x:left,y:695,length:bottom-695});
+ const towers=[[left,top],[right,top],[left,bottom],[right,bottom],[left,366],[left,534]]
+  .map(([x,y])=>({x,y,rx:33,ry:33,height:135}));
+ const obstacles=towers.slice();
+ for(const wall of walls){
+  const parts=Math.max(1,Math.ceil(wall.length/45));
+  // Overlap neighboring segments so neither sliding units nor shots fit between them.
+  for(let i=0;i<parts;i++){
+   const offset=(i+.5)*wall.length/parts,long=wall.length/parts*.56;
+   obstacles.push({x:wall.x+(wall.horizontal?offset:0),y:wall.y+(wall.horizontal?0:offset),
+    rx:wall.horizontal?long:20,ry:wall.horizontal?20:long,height:135});
+  }
+ }
+ const attackHome={x:270,y:gate},defendHome={x:920,y:gate};
+ const sample=()=>({elevation:.1,forest:0,mud:0,water:0,slope:0,ford:0,road:0});
+ return {name:'Castle courtyard',width:W,height:H,features:[],trees:[],rocks:[],obstacles,sample,
+  fort:{left,right,top,bottom,openings,courtyard,walls,towers},
+  deployment:{friend:siegeAttacker==='friend'?attackHome:defendHome,
+   foe:siegeAttacker==='foe'?attackHome:defendHome}};
+}
+function createSiegeArt(field){
+ const {left,right,top,bottom,openings,courtyard,walls,towers}=field.fort;
+ const layer=document.createElement('canvas');
+ layer.width=W;layer.height=H;
+ const g=layer.getContext('2d');
+ const ground=g.createLinearGradient(0,0,W,H);
+ ground.addColorStop(0,'#50624a');ground.addColorStop(1,'#293d35');
+ g.fillStyle=ground;g.fillRect(0,0,W,H);
+ g.fillStyle='#726e56';g.fillRect(left,top,right-left,bottom-top);
+ g.fillStyle='#85775d';g.fillRect(0,openings[0].y-24,courtyard.x,48);
+ for(let i=0;i<3100;i++){
+  const x=rnd(i*5+13)*W,y=rnd(i*5+61)*H;
+  g.fillStyle=i%2?'#d8c49322':'#131e142b';
+  g.fillRect(x,y,2+rnd(i*3+87)*18,1+rnd(i*2+37)*5);
+ }
+ g.strokeStyle='#c9b48b38';g.lineWidth=1;
+ for(let x=left+35;x<right-23;x+=46){
+  g.beginPath();g.moveTo(x,top+24);g.lineTo(x,bottom-24);g.stroke();
+ }
+ for(let y=top+35;y<bottom-23;y+=33){
+  g.beginPath();g.moveTo(left+23,y);g.lineTo(right-23,y);g.stroke();
+ }
+ if(openings.length>1){
+  const breach=openings[1].y;
+  g.fillStyle='#9b8261';g.fillRect(left-48,breach-38,99,76);
+  for(let i=0;i<36;i++){
+   const x=left-64+rnd(i+194)*128,y=breach+(i%2?1:-1)*(41+rnd(i+601)*23);
+   g.fillStyle=i%2?'#b9a58b':'#5d584c';g.fillRect(x,y,3+rnd(i+270)*12,2+rnd(i+351)*8);
+  }
+ }
+ for(const wall of walls){
+  const x=wall.x-(wall.horizontal?0:20),y=wall.y-(wall.horizontal?20:0);
+  const w=wall.horizontal?wall.length:40,h=wall.horizontal?40:wall.length;
+  g.fillStyle='#17241fa0';g.fillRect(x+12,y+13,w,h);
+  g.fillStyle='#aaa28b';g.fillRect(x,y,w,h);
+  g.strokeStyle='#4e4c40';g.lineWidth=3;g.strokeRect(x+1.5,y+1.5,w-3,h-3);
+  g.fillStyle='#776e5c';g.fillRect(x+4,y+h-9,w-8,5);
+  g.fillStyle='#d0c4aa';
+  for(let offset=7;offset<wall.length-11;offset+=20){
+   g.fillRect(x+(wall.horizontal?offset:2),y+(wall.horizontal?2:offset),
+    wall.horizontal?11:8,wall.horizontal?8:11);
+  }
+ }
+ for(const tower of towers){
+  g.beginPath();g.ellipse(tower.x+11,tower.y+12,35,35,0,0,Math.PI*2);
+  g.fillStyle='#19241eba';g.fill();
+  g.beginPath();g.ellipse(tower.x,tower.y,33,33,0,0,Math.PI*2);
+  g.fillStyle='#a39c84';g.fill();
+  g.lineWidth=6;g.strokeStyle='#625d4e';g.stroke();
+  g.beginPath();g.ellipse(tower.x,tower.y,24,24,0,0,Math.PI*2);
+  g.fillStyle='#817b68';g.fill();
+ }
+ return {ground(context){context.drawImage(layer,0,0)},canopies(){}};
+}
 function setTerrain(preset){
  terrainPreset=terrainModes.includes(preset)?preset:'plain';
  const seed=Math.abs(Math.floor(campaignSession.mapSeed)||0);
- const generated=window.UABattleTerrain.create({width:W,height:H,preset:terrainPreset,seed,
+ const generated=siegeBattle?createSiegeField():window.UABattleTerrain.create({width:W,height:H,preset:terrainPreset,seed,
   context:campaignSession.terrainContext,approach:campaignSession.terrainApproach,road:campaignSession.terrainRoad});
  battleObstacles=window.UABattleObstacles.create(generated.obstacles);
  terrainField={...generated,obstacleIndex:battleObstacles};
  terrainRouting=window.UABattleTerrainRouting.create(terrainField,battleNavigation);
- terrainArt=window.UABattleTerrainArt.create(terrainField);
+ terrainArt=siegeBattle?createSiegeArt(terrainField):window.UABattleTerrainArt.create(terrainField);
  battleRocks=terrainField.rocks;
 }
 function terrainAt(x,y){return terrainField.sample(x,y)}
@@ -3675,6 +3834,78 @@ function terrainFatigue(s,x=s.x,y=s.y){
 }
 function obstaclePathClear(from,to,clearance){
  return battleNavigation.segmentClear(from,to,battleObstacles.along(from,to,clearance),clearance);
+}
+function insideCastle({x,y}){
+ const {left,right,top,bottom}=terrainField.fort;
+ return x>left&&x<right&&y>top&&y<bottom;
+}
+function castlePath(from,to,clearance){
+ const {left,right,top,bottom,openings}=terrainField.fort;
+ const goingIn=insideCastle(to);
+ if(insideCastle(from)===goingIn)return null;
+ const inside=goingIn?to:from,outside=goingIn?from:to;
+ const detours=[[]];
+ if(outside.x>left-58){
+  for(const height of [top-62,bottom+62]){
+   const around=[{x:left-62,y:height}];
+   if(outside.x>=right)around.push({x:right+62,y:height});
+   detours.push(around);
+  }
+ }
+ let shortest=null,best=Infinity;
+ for(const {y,width} of openings){
+  // Parallel lanes keep units from converging on one point in a wide opening.
+  const lane=clamp(.65*outside.y+.35*inside.y,y-width*.5+clearance+6,y+width*.5-clearance-6);
+  for(const around of detours){
+   const points=[inside,{x:left+58,y:lane},{x:left-58,y:lane},...around,outside];
+   if(goingIn)points.reverse();
+   const path=points.slice(1);
+   if(!path.every((point,index)=>obstaclePathClear(points[index],point,clearance)))continue;
+   const length=path.reduce((sum,point,index)=>
+    sum+Math.hypot(point.x-points[index].x,point.y-points[index].y),0);
+   if(length<best){shortest=path;best=length}
+  }
+ }
+ return shortest;
+}
+function renderSiegeStatus(){
+ const status=document.querySelector('#campaignBattleTerrain');
+ const claim=Math.floor(siegeClaim),remaining=Math.max(0,Math.ceil(siegeDefenseSeconds-t));
+ const label=siegeAttacker==='friend'?'Capture court':'Hold '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
+ const message=label+' · '+claim+'/'+siegeCaptureSeconds+'s';
+ if(status.textContent!==message)status.textContent=message;
+ if(!status.title)status.title='Attackers must outnumber defenders in the marked courtyard for '+siegeCaptureSeconds+
+  ' seconds. Defenders win if they hold for '+siegeDefenseSeconds+' seconds.';
+}
+function updateSiegeObjective(dt){
+ const {x,y,radius}=terrainField.fort.courtyard;
+ const defenders=siegeAttacker==='friend'?'foe':'friend';
+ const occupying=team=>members(team).filter(unit=>marchReadyTroop(unit)&&
+  Math.hypot(unit.x-x,unit.y-y)<radius).length;
+ const attackers=occupying(siegeAttacker),defending=occupying(defenders);
+ siegeClaim=clamp(siegeClaim+(attackers>defending?1:-1)*dt,0,siegeCaptureSeconds);
+ renderSiegeStatus();
+ if(siegeClaim>=siegeCaptureSeconds)return {winner:siegeAttacker,
+  reason:'Attackers secured the courtyard',objective:'courtyard'};
+ if(t>=siegeDefenseSeconds)return {winner:defenders,
+  reason:'Defenders held the courtyard until the assault ended',objective:'hold'};
+ return null;
+}
+function siegeUnitGoal(unit,target,dist,command,heroPlan){
+ if(command==='stop'||command==='retreat'||isManualSquadOrder(unit)||heroPlan?.disengage)return null;
+ const {left,courtyard}=terrainField.fort;
+ if(target&&dist<=meleeThreatRange(unit)+10&&obstaclePathClear(unit,target,0))return null;
+ if(unit.team===siegeAttacker){
+  if(insideCastle(unit)&&target&&insideCastle(target)&&
+     Math.hypot(unit.x-courtyard.x,unit.y-courtyard.y)<courtyard.radius-15)return null;
+  const angle=unit.id*2.399963;
+  return {x:courtyard.x+Math.cos(angle)*73,y:courtyard.y+Math.sin(angle)*73};
+ }
+ if(target&&insideCastle(target)&&target.x>left+26&&dist<280)return null;
+ const angle=unit.id*2.399963;
+ const radius=unit.isCommander?12:isArcher(unit)?90:80;
+ return {x:courtyard.x+(isArcher(unit)?52:-36)+Math.cos(angle)*radius,
+  y:courtyard.y+Math.sin(angle)*radius};
 }
 function safeTerrainPoint(point,bounds,clearance){
  const bounded={x:clamp(point.x,bounds.minX,bounds.maxX),y:clamp(point.y,bounds.minY,bounds.maxY)};
@@ -3702,7 +3933,8 @@ function campaignRoutePoint(unit,goal){
   const candidates=battleObstacles.along(unit,goal,clearance+105);
   const nearby=candidates.length<=14?candidates:candidates.slice().sort((a,b)=>
    Math.hypot(a.x-unit.x,a.y-unit.y)-Math.hypot(b.x-unit.x,b.y-unit.y)).slice(0,14);
-  let path=battleNavigation.findPath(unit,goal,nearby,bounds,clearance);
+  let path=(siegeBattle&&castlePath(unit,goal,clearance))||
+   battleNavigation.findPath(unit,goal,nearby,bounds,clearance);
   if(!path?.length||path.some((point,i)=>i&&!obstaclePathClear(path[i-1],point,clearance)||
      !i&&obstaclePathClear(unit,unit,clearance)&&!obstaclePathClear(unit,point,clearance))){
    const start=safeTerrainPoint(unit,bounds,clearance),end=safeTerrainPoint(goal,bounds,clearance);
@@ -4342,6 +4574,8 @@ function step(dt){
    moveX=heroPlan.x;moveY=heroPlan.y;
    pace=heroPlan.disengage?1.22:1;
   }
+  const siegeGoal=siegeBattle&&siegeUnitGoal(s,target,dist,command,heroPlan);
+  if(siegeGoal){moveX=siegeGoal.x;moveY=siegeGoal.y;pace=1}
   const disciplineControl=.42+s.disc/160;
   const fatiguePace=.76+.24*(s.stamina/s.maxStamina);
   const equipment=meleeWeaponProfile(s).weight+(shieldProfiles[s.shield]?.weight||0)+(ranged?.weight||0);
@@ -4485,7 +4719,7 @@ function step(dt){
  groundedShots=groundedShots.filter(p=>p.life>0);
  for(const effect of slashes)effect.life-=dt;slashes=slashes.filter(e=>e.life>0);
  if(realisticBattle){
-  const ended=determineBattleOutcome();
+  const ended=determineBattleOutcome(dt);
   if(campaignMode&&ended)campaignRecord(ended);
  }
 }
@@ -4745,6 +4979,30 @@ function drawOverview(){
   ctx.fillStyle=feature.type==='ford'?'#f1ddae':'#e7edd3';ctx.fillText(label,feature.x,line);
  }
 }
+function drawSiegeMarkers(){
+ const {left,openings,courtyard}=terrainField.fort;
+ const scale=battlefieldOverview?overviewTransform().scale:1;
+ ctx.save();
+ ctx.fillStyle='#ffdc7f1e';ctx.strokeStyle='#ffdc8bbd';ctx.lineWidth=2/scale;
+ ctx.beginPath();ctx.arc(courtyard.x,courtyard.y,courtyard.radius,0,Math.PI*2);
+ ctx.fill();
+ ctx.setLineDash([9/scale,7/scale]);ctx.stroke();ctx.setLineDash([]);
+ if(siegeClaim>0){
+  ctx.beginPath();ctx.arc(courtyard.x,courtyard.y,courtyard.radius,-Math.PI/2,
+   -Math.PI/2+Math.PI*2*siegeClaim/siegeCaptureSeconds);
+  ctx.strokeStyle=siegeAttacker==='friend'?'#9ce7a8':'#f09780';
+  ctx.lineWidth=4/scale;ctx.stroke();
+ }
+ ctx.font='750 '+11/scale+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.strokeStyle='#2d3025';ctx.fillStyle='#ffe1a3';ctx.lineWidth=3.5/scale;
+ for(const {x,y,label} of [
+  {x:courtyard.x,y:courtyard.y-courtyard.radius-14,label:'Courtyard'},
+  ...openings.map(point=>({...point,x:left-2}))
+ ]){
+  ctx.strokeText(label,x,y);ctx.fillText(label,x,y);
+ }
+ ctx.restore();
+}
 function draw(){
  if(!VW)return;
  ctx.clearRect(0,0,VW,VH);
@@ -4753,7 +5011,9 @@ function draw(){
   const view=overviewTransform();
   ctx.translate(view.x,view.y);ctx.scale(view.scale,view.scale);
  }else ctx.translate(-camera.x,-camera.y);
- background();if(battlefieldOverview)terrainArt.canopies(ctx,[],true);drawCommanderTerrainPlans();if(marker){const age=t-marker.when;if(age<1.3){ctx.beginPath();ctx.arc(marker.x,marker.y,14+age*11,0,2*Math.PI);ctx.strokeStyle='rgba(211,255,218,'+(1-age/1.3)*.6+')';ctx.lineWidth=2;ctx.stroke();}else marker=null;}
+ background();if(battlefieldOverview)terrainArt.canopies(ctx,[],true);
+ if(siegeBattle)drawSiegeMarkers();
+ drawCommanderTerrainPlans();if(marker){const age=t-marker.when;if(age<1.3){ctx.beginPath();ctx.arc(marker.x,marker.y,14+age*11,0,2*Math.PI);ctx.strokeStyle='rgba(211,255,218,'+(1-age/1.3)*.6+')';ctx.lineWidth=2;ctx.stroke();}else marker=null;}
  if(deployment.active){
   const zone=deploymentZone(),width=zone.maxX-zone.minX,height=zone.maxY-zone.minY;
   ctx.save();
@@ -4825,12 +5085,12 @@ function drawMinimap(){
    // Increase playable battlefield AREA by exactly three times, preserving
    // the original shape and soldier/weapon scale.
    const worldScale=Math.sqrt(3);
-   W=Math.max(1500,VW*1.7)*worldScale;
-   H=Math.max(860,VH*1.7)*worldScale;
+  W=siegeBattle?1500:Math.max(1500,VW*1.7)*worldScale;
+  H=siegeBattle?900:Math.max(860,VH*1.7)*worldScale;
    populate();
   }else{
    // Keep world coordinates fixed while the phone/browser changes dimensions.
-   W=Math.max(W,VW+120);H=Math.max(H,VH+120);
+  if(!siegeBattle){W=Math.max(W,VW+120);H=Math.max(H,VH+120)}
    camera.x=clamp(camera.x,0,Math.max(0,W-VW));
    camera.y=clamp(camera.y,0,Math.max(0,H-VH));
   }
@@ -4990,7 +5250,8 @@ function issueCampaignOrder(order){
  setFormationMenu(false);
  if(order==='attack'){
   const enemies=members('foe').filter(marchReadyTroop);
-  if(beginCampaignMarch('attack',troopCenter(enemies,home('foe'))))mode='attack';
+  const destination=siegeBattle&&siegeAttacker==='friend'?terrainField.fort.courtyard:troopCenter(enemies,home('foe'));
+  if(beginCampaignMarch('attack',destination))mode='attack';
  }
  else if(order==='retreat'){
   if(beginCampaignMarch('retreat',home('friend')))mode='retreat';

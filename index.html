@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#091512">
 <meta name="description" content="Untitled Armies: a medieval campaign sandbox. Explore the vast continent of Asterra, meet ten factions, recruit and upgrade faction troops, and build your legend.">
-<title>Untitled Armies — Asterra Campaign · V4.33</title>
+<title>Untitled Armies — Asterra Campaign · V4.34</title>
 <link rel="stylesheet" href="campaign.css?v=4.33">
+<link rel="stylesheet" href="campaign-holding.css?v=4.34">
 <style>
 .battle-return #screenMenu,.battle-return .mobile-timebar{display:none}
 #battleReturnStatus,#battleReturnRetry[hidden]{display:none}
@@ -43,7 +44,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
 </div>
 <div id="game" class="hidden">
  <header class="topbar">
-   <div class="brand"><span class="crest">⚔</span><div><strong>UNTITLED ARMIES</strong><small>ASTERRA CAMPAIGN · V4.33</small></div></div>
+   <div class="brand"><span class="crest">⚔</span><div><strong>UNTITLED ARMIES</strong><small>ASTERRA CAMPAIGN · V4.34</small></div></div>
   <div class="top-center">
    <div class="chip">📜 <b id="hudDay">Day 1 · 08:00</b></div>
    <div class="chip">⚑ <b id="hudRegion">Valdorian Kingdom</b></div>
@@ -120,7 +121,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
    <p class="subtle">Click roaming parties to pursue them as they move. At close range, you can talk, trade or enter battle. Ruins, shrines and camps reward exploration.</p>
   </aside>
  </div>
- <div class="footer-hint">ASTERRA CAMPAIGN V4.33</div>
+ <div class="footer-hint">ASTERRA CAMPAIGN V4.34</div>
 </div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <section id="screenMenu" class="overlay" aria-label="Main menu">
@@ -149,7 +150,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
     <button id="menuFullscreen" class="btn" type="button" aria-pressed="false">⛶ Fullscreen</button>
     <button id="menuImport" class="btn">📥 Import Save</button>
    </div>
-   <div class="menu-foot">V4.33 · Designed for phone play in landscape.</div>
+   <div class="menu-foot">V4.34 · Designed for phone play in landscape.</div>
   </div>
  </div>
 </section>
@@ -325,6 +326,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
    <button class="town-nav-button is-active" id="townTabOverview" type="button" data-town-view="overview" role="tab" aria-selected="true" aria-controls="townPanelOverview">🏘 Overview</button>
    <button class="town-nav-button" id="townTabMarket" type="button" data-town-view="market" role="tab" aria-selected="false" aria-controls="townPanelMarket" tabindex="-1">🛒 Market</button>
    <button class="town-nav-button" id="townTabSmithy" type="button" data-town-view="smithy" role="tab" aria-selected="false" aria-controls="townPanelSmithy" tabindex="-1" hidden>⚒ Smithy</button>
+   <button class="town-nav-button" id="townTabHolding" type="button" data-town-view="holding" role="tab" aria-selected="false" aria-controls="townPanelHolding" tabindex="-1" hidden>Armory</button>
    <button class="town-nav-button" id="townTabInn" type="button" data-town-view="inn" role="tab" aria-selected="false" aria-controls="townPanelInn" tabindex="-1">🍺 Inn</button>
    <button class="town-nav-button" id="townTabGarrison" type="button" data-town-view="garrison" role="tab" aria-selected="false" aria-controls="townPanelGarrison" tabindex="-1">🛡 Garrison</button>
    <button class="town-nav-button" id="townTabContracts" type="button" data-town-view="contracts" role="tab" aria-selected="false" aria-controls="townPanelContracts" tabindex="-1">📜 Contracts</button>
@@ -366,6 +368,10 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
    </section>
    <section class="town-panel" id="townPanelSmithy" data-town-panel="smithy" role="tabpanel" aria-labelledby="townTabSmithy" hidden>
     <div id="townSmithy" class="town-smithy"></div>
+   </section>
+   <section class="town-panel" id="townPanelHolding" data-town-panel="holding" role="tabpanel" aria-labelledby="townTabHolding" hidden>
+    <div id="holdingPanel"></div>
+    <div id="holdingStandardPromotions"></div>
    </section>
    <section class="town-panel" id="townPanelInn" data-town-panel="inn" role="tabpanel" aria-labelledby="townTabInn" hidden>
     <div class="town-destination-heading"><div class="smallcaps">THE INN</div></div>
@@ -423,7 +429,15 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
 <script src="campaign-corridors.js?v=4.22"></script>
 <script src="campaign-bandit-profiles.js?v=4.22"></script>
 <script src="campaign-bandit-camps.js?v=4.22"></script>
-<script src="campaign.js?v=4.33"></script>
+<section id="screenSiege" class="overlay hidden" aria-label="Castle siege">
+ <div class="modal">
+  <button class="btn secondary" id="siegeLeave" type="button">Return to map</button>
+  <div id="siegePanel"></div>
+ </div>
+</section>
+<script src="campaign-troop-designs.js?v=4.34"></script>
+<script src="campaign-holding-ui.js?v=4.34"></script>
+<script src="campaign.js?v=4.34"></script>
 </body>
 </html>
 
