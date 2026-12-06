@@ -2,6 +2,14 @@
 
 [Party, troop trees, deployment and equipment](ROADMAP.md)
 
+## V4.34 — Cormorant Hold
+
+Earn three renown and request a charter at Valdoria. Travel to Cormorant Hold to assault the gate or prepare a breach with four timber, two iron, and one tool. Waiting for the breach advances campaign time and spends provisions. Win the playable siege to claim the castle.
+
+Open the castle's Armory to design rank-one troops and build two branches per design through rank six. Revisions apply to new recruits. Refit selected soldiers from real equipment stock and train survivors into branches. Station troops in the garrison and fund their upkeep from the castle stores. Lead them in the counterattack expected three days after capture.
+
+Classic practice and Battle Lab remain available. Existing campaign saves keep their company, progress, and issued gear.
+
 ## V4.33 — Campaign controls and equipment costs
 
 Issue an owned forged weapon to a compatible soldier at a smithy or produce a batch through a town workshop. A finished weapon equips one soldier. Previous campaign saves retain their saved loadouts.

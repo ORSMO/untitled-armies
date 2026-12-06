@@ -271,6 +271,7 @@
 #screenTown .town-nav [data-town-view]:hover{border-color:#e0c584;background:linear-gradient(#405039,#293b2e)}
 #screenTown .town-nav [data-town-view]:focus-visible{outline:2px solid #f1d38f;outline-offset:2px}
 #screenTown .town-nav:has(#townTabSmithy:not([hidden])){grid-template-columns:repeat(7,minmax(0,1fr))}
+#screenTown .town-nav:has(#townTabHolding:not([hidden])){grid-template-columns:repeat(8,minmax(0,1fr))}
 #screenTown #townTabSmithy[hidden]{display:none}
 #screenTown .town-nav [data-town-view][aria-current="page"],
 #screenTown .town-nav [data-town-view][aria-selected="true"],

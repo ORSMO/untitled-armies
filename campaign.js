@@ -9,6 +9,11 @@ const CAMPS=window.UABanditCamps,OUTLAWS=window.UACampaignBanditProfiles,STATS=w
 const SPECIALISTS=window.UACharacterSpecialists,SPECIALIZATIONS=window.UACharacterPerks;
 const EQUIPMENT_RULES=window.UAEquipmentRequirements;
 const MELEE_WEAPONS=window.UAMeleeWeaponStats;
+const DESIGNS=window.UATroopDesigns;
+const HOLD={siteId:179,issuerId:48,villageId:185,renown:3,capacity:40,partyId:-80179};
+const HOLD_PREP={timber:4,iron:2,tools:1};
+const HOLD_SLOTS={weapon:'Main hand',ranged:'Ranged',armor:'Armor',shield:'Shield',mount:'Mount'};
+const HOLD_RANGED=['bow','crossbow','horsebow','javelin'];
 const DUTY_SKILLS=Object.values(SPECIALISTS.ROLES).map(role=>role.skill);
 const placeRoles=PLACE_ROLES.create({settlements:S,factions:F,tileAt:W.tileAt});
 const KEY='ua-campaign-v1',VERSION=1,MAXPARTY=75,MAX_DEPLOYED=50,MAX_ACTIVE_WORLD_WARS=2;
@@ -23,7 +28,7 @@ const TOWN_ENTRY_RANGE=155,LANDMARK_RANGE=145,PARTY_ENCOUNTER_RANGE=155,ESCORT_G
 const PILOT_HOUSE=12;
 const partyLeaders=new WeakMap();
 function withinReach(a,b,range){return dist(a.x,a.y,b.x,b.y)<=range&&W.travelLine(a.x,a.y,b.x,b.y)}
-const screens=['screenMenu','screenCreate','screenFactions','screenAtlas','screenOptions','screenPause','screenParty','screenCharacter','screenTown','screenLandmark','screenEncounter','screenAftermath'];
+const screens=['screenMenu','screenCreate','screenFactions','screenAtlas','screenOptions','screenPause','screenParty','screenCharacter','screenTown','screenLandmark','screenEncounter','screenAftermath','screenSiege'];
 const settingsDefault={borders:true,labels:true,roads:true,minimap:true,follow:true};
 const ITEMS={
  sword:{name:'Arming sword',slot:'weapon',price:180,icon:'⚔',rating:5},axe:{name:'Battle axe',slot:'weapon',price:220,icon:'🪓',rating:6},
@@ -38,7 +43,7 @@ const ITEMS={
  paddedArmor:{name:'Padded coat',slot:'armor',price:95,icon:'🧥',rating:1},leatherArmor:{name:'Leather armor',slot:'armor',price:230,icon:'🥋',rating:2},
  mailArmor:{name:'Mail hauberk',slot:'armor',price:510,icon:'🛡',rating:4},plateArmor:{name:'Plate harness',slot:'armor',price:980,icon:'⚙',rating:6},
  buckler:{name:'Buckler',slot:'shield',price:90,icon:'🛡',rating:1},roundShield:{name:'Round shield',slot:'shield',price:125,icon:'🛡',rating:2},kiteShield:{name:'Kite shield',slot:'shield',price:270,icon:'🛡',rating:3},
- quiver:{name:'Leather quiver',slot:'quiver',price:85,icon:'🏹',rating:2},rockPouch:{name:'Throwing-stone pouch',slot:'quiver',price:70,icon:'🪨',rating:2},
+ ridingHorse:{name:'Riding horse',price:350,icon:'🐎'},quiver:{name:'Leather quiver',slot:'quiver',price:85,icon:'🏹',rating:2},rockPouch:{name:'Throwing-stone pouch',slot:'quiver',price:70,icon:'🪨',rating:2},
  arrows:{name:'Arrows · 12',stack:true,price:24,icon:'➶'},stones:{name:'Throwing stones · 6',stack:true,price:18,icon:'●'},food:{name:'Provisions · 8',stack:true,price:28,icon:'🍞'},grain:{name:'Grain',stack:true,resource:true,price:8,icon:'🌾'},timber:{name:'Timber',stack:true,resource:true,price:13,icon:'🪵'},iron:{name:'Iron',stack:true,resource:true,price:20,icon:'⛏'},tools:{name:'Tools',stack:true,resource:true,price:25,icon:'🔧'},salt:{name:'Salt',stack:true,resource:true,price:15,icon:'🧂'}
 };
 const TRADE_RESOURCES=['grain','timber','iron','tools','salt'];
@@ -224,6 +229,10 @@ function memberWeaponBase(build,loadout){
  return build.version===2&&build.baseWeapon!==base?null:base;
 }
 function memberBattleLoadout(group,member,standard=kingdomLoadout(group.faction,group.tier,group.unitId)){
+ if(group.designId){
+  const design=DESIGNS.get(state.player.holding.designs,group.designId,member.gearRevision);
+  if(design)return designLoadout(design);
+ }
  const issued=member.issuedWeapon;
  const stock=issued&&stockWeaponAllowed(group,issued)?ARMORY.getLoadout(group.faction,group.tier,
   {weaponId:issued,style:'balanced',name:ITEMS[issued].name},group.unitId):null;
@@ -238,7 +247,7 @@ function memberBattleLoadout(group,member,standard=kingdomLoadout(group.faction,
  }
  return loadout;
 }
-const SHOP_ITEMS=['food','sword','axe','spear','bow','paddedArmor','leatherArmor','mailArmor','plateArmor','roundShield','kiteShield','quiver','rockPouch','arrows','stones',...TRADE_RESOURCES];
+const SHOP_ITEMS=['food','sword','axe','spear','bow','paddedArmor','leatherArmor','mailArmor','plateArmor','roundShield','kiteShield','ridingHorse','quiver','rockPouch','arrows','stones',...TRADE_RESOURCES];
 const ITEM_SLOT_LABELS={weapon:'Weapon',armor:'Armor',shield:'Shield',quiver:'Pouch / quiver'};
 const PERKS={
  armsmaster:{name:'Armsmaster',icon:'⚔',description:'+10 hero combat skill in campaign battles.'},
@@ -275,11 +284,12 @@ function savedExists(){try{return !!localStorage.getItem(KEY)}catch(e){return fa
 function refreshContinue(){$('menuContinue').disabled=!savedExists()}
 function rosterCount(){return state?state.player.roster.reduce((n,t)=>n+t.count,0):0}
 function troopName(group){
+ if(group.designId)return DESIGNS.get(state.player.holding.designs,group.designId)?.name||'Company soldier';
  return ARMORY.getBranch(group.faction,group.tier,group.unitId)?.name||F[group.faction]?.troops[clamp(group.tier,0,2)]||'Unknown soldier';
 }
 const TROOP_WAGES=[2,4,7],PROMOTION_TRAINING=[2,3],PROMOTION_PRICE=[45,105];
 function partyGroupStatus(group){
- const wounded=group.wounded,healthy=group.count-wounded,trainingNeeded=PROMOTION_TRAINING[group.tier]||0;
+ const wounded=group.wounded,healthy=group.count-wounded,trainingNeeded=trainingThreshold(group);
  let ready=0,closestTraining=0;
  if(trainingNeeded)for(const training of group.training.slice(0,healthy)){
   if(training>=trainingNeeded)ready++;
@@ -289,7 +299,7 @@ function partyGroupStatus(group){
 }
 function addHealthyTroops(faction,tier,unitId,quantity,transfers=[]){
  const p=state.player,roster=p.roster;
- let group=roster.find(g=>g.faction===faction&&g.tier===tier&&g.unitId===unitId);
+ let group=roster.find(g=>!g.designId&&g.faction===faction&&g.tier===tier&&g.unitId===unitId);
  if(!group){group={faction,tier,unitId,count:0,wounded:0,training:[],members:[]};roster.push(group)}
  const healthy=group.count-group.wounded;
  const recruits=Array.from({length:quantity},(_,i)=>transfers[i]||{id:p.nextTrooperId++,service:0,dutyPractice:{}});
@@ -302,6 +312,10 @@ function signedAmount(n){return n>0?'+'+n:String(n)}
 function specialistName(specialist){return specialist.id==='hero'?state.player.name:specialist.name}
 function troopCharacter(group,slot,loadout){
  const member=group.members[slot],role=loadout?.role||'infantry';
+ if(group.designId){
+  const design=DESIGNS.get(state.player.holding.designs,group.designId,member.designRevision);
+  if(design)return STATS.createProfile({...design.profile,role:design.role,level:design.tier+Math.floor(member.service/6)});
+ }
  const level=1+group.tier*2+Math.floor(member.service/6);
  const profile=STATS.createProfile({seed:state.familySeed+'-soldier-'+member.id,role,level});
  const skill=role==='archer'||role==='horseArcher'?'archery':'melee';
@@ -316,7 +330,7 @@ function troopCharacter(group,slot,loadout){
  return profile;
 }
 function companySpecialist(group,slot){
- const member=group.members[slot],kit=kingdomLoadout(group.faction,group.tier,group.unitId);
+ const member=group.members[slot],kit=memberBattleLoadout(group,member);
  return {id:member.id,name:'Soldier '+member.id,member,wounded:slot>=group.count-group.wounded,
   profile:troopCharacter(group,slot,kit)};
 }
@@ -413,17 +427,23 @@ function preparePlayer(p,fresh=false){
  p.morale=clamp(Number.isFinite(Number(p.morale))?Number(p.morale):65,0,100);p.reputation=Array.isArray(p.reputation)?Array.from({length:F.length},(_,i)=>clamp(Number(p.reputation[i])||0,-100,100)):Array(F.length).fill(0);
  p.activeContracts=Array.isArray(p.activeContracts)?p.activeContracts:[];
  p.armory=ARMORY.normalizeDesigns(p.armory);
- p.roster=p.roster.filter(g=>g&&Number.isInteger(g.faction)&&F[g.faction]&&Number.isInteger(g.tier)&&g.tier>=0&&g.tier<=2&&Number.isFinite(g.count)&&g.count>=1);
- const usedIds=new Set(),savedIds=p.roster.flatMap(g=>Array.isArray(g.members)?g.members.slice(0,MAXPARTY)
+ p.holding=normalizeHolding(p.holding);
+ const validGroup=g=>g&&Number.isInteger(g.faction)&&F[g.faction]&&Number.isInteger(g.tier)&&g.tier>=0&&g.tier<=2&&Number.isFinite(g.count)&&g.count>=1;
+ p.roster=p.roster.filter(validGroup);
+ p.holding.garrison=p.holding.garrison.filter(validGroup);
+ const rosters=p.roster.concat(p.holding.garrison);
+ const usedIds=new Set(),savedIds=rosters.flatMap(g=>Array.isArray(g.members)?g.members.slice(0,MAXPARTY)
   .map(member=>member?.id).filter(id=>Number.isSafeInteger(id)&&id>=1&&id<=1e9):[]);
  p.nextTrooperId=Math.max(1,...savedIds.map(id=>id+1),Number.isSafeInteger(p.nextTrooperId)&&p.nextTrooperId<=1e9?p.nextTrooperId:1);
- for(const g of p.roster){
+ for(const g of rosters){
   g.count=Math.min(MAXPARTY,Math.floor(g.count));
   g.wounded=clamp(Math.floor(Number(g.wounded)||0),0,g.count);
   if(!ARMORY.getBranch(g.faction,g.tier,g.unitId))delete g.unitId;
+  const design=typeof g.designId==='string'&&DESIGNS.get(p.holding.designs,g.designId);
+  if(!design)delete g.designId;
   // Stable slot order: fit troops first, wounded troops after them.
   const training=Array.isArray(g.training)?g.training:[];
-  g.training=Array.from({length:g.count},(_,slot)=>clamp(Math.floor(Number(training[slot])||0),0,PROMOTION_TRAINING[g.tier]||0));
+  g.training=Array.from({length:g.count},(_,slot)=>clamp(Math.floor(Number(training[slot])||0),0,trainingThreshold(g)));
   const members=Array.isArray(g.members)?g.members:[];
   g.members=Array.from({length:g.count},(_,slot)=>{
    const saved=members[slot],valid=Number.isSafeInteger(saved?.id)&&saved.id>=1&&saved.id<=1e9&&!usedIds.has(saved.id);
@@ -434,7 +454,10 @@ function preparePlayer(p,fresh=false){
     return Number.isFinite(amount)&&amount>0?[[skill,clamp(Math.floor(amount),0,480)]]:[];
    }));
    const meleeBuild=FORGE.normalizeBuild(saved?.meleeBuild),rangedBuild=FORGE.normalizeBuild(saved?.rangedBuild);
+   const designRevision=design&&(Number.isInteger(saved?.designRevision)&&DESIGNS.get(p.holding.designs,design.id,saved.designRevision)?saved.designRevision:design.revision);
+   const gearRevision=design&&(Number.isInteger(saved?.gearRevision)&&DESIGNS.get(p.holding.designs,design.id,saved.gearRevision)?saved.gearRevision:designRevision);
    return {id,service:clamp(Number.isFinite(saved?.service)?Math.floor(saved.service):g.training[slot],0,36),dutyPractice,
+    ...(design?{designRevision,gearRevision}:{}),
     ...(meleeBuild&&meleeBuild.category!=='bow'?{meleeBuild}:{}),...(rangedBuild?.category==='bow'?{rangedBuild}:{}),
     ...(stockWeaponAllowed(g,saved?.issuedWeapon)?{issuedWeapon:saved.issuedWeapon}:{})};
   });
@@ -502,6 +525,7 @@ function generateParties(){
  return parties;
 }
 function startCampaign(){
+ resetHoldingEditor();
  modalStack=[];restoreSettlementState();
  const name=($('newName').value||'Wanderer').trim().slice(0,28)||'Wanderer';
  const origin=clamp(Number($('originSelect').value)||0,0,9);
@@ -532,6 +556,7 @@ function startCampaign(){
 }
 function loadGame(){
  modalStack=[];
+ resetHoldingEditor();
  try{
   const raw=JSON.parse(localStorage.getItem(KEY));if(!raw||raw.version!==VERSION||!raw.player)throw Error('Wrong save version');
    const p=raw.player;if(!Number.isFinite(p.x)||!Number.isFinite(p.y)||!Number.isFinite(p.gold)||!Array.isArray(p.roster))throw Error('Corrupt data');preparePlayer(p);
@@ -937,7 +962,7 @@ function advanceEconomy(){
 }
 function dailyWages(rawWageAdjustment=0,stewardship=specialistFor('quartermaster').effect){
  const p=state.player;
- const raw=p.roster.reduce((sum,g)=>sum+g.count*TROOP_WAGES[g.tier],rawWageAdjustment);
+ const raw=p.roster.reduce((sum,g)=>sum+g.count*troopWage(g),rawWageAdjustment);
  const baseline=Math.max(0,Math.ceil(raw*(p.perks.includes('quartermaster')?.85:1)-1e-8));
  return baseline-Math.round(baseline*.13*stewardship);
 }
@@ -948,6 +973,7 @@ function dailyProvisions(stewardship=specialistFor('quartermaster').effect){
 }
 function advanceDay(){
  state.day++;advanceEconomy();
+ advanceHolding();
  if(state.day%7===0){
   const lessons=['medicine','stewardship','persuasion','scouting'];
   for(const person of houseFamily(PILOT_HOUSE)){
@@ -1389,7 +1415,19 @@ function performSettlementAction(action,id,quantity=1){
  const site=S[id],p=state.player;
  if(!site)return;
  if(!withinReach(p,site,TOWN_ENTRY_RANGE)){notify('Travel to the gates of '+site.name+'.');return}
- if(action==='recruit'){
+ if(id===HOLD.siteId&&!p.holding.owned&&action!=='visit')return;
+ if(action==='holding-route'){
+  if(id===HOLD.issuerId&&p.holding.charter){
+   const destination=S[HOLD.siteId];
+   modalStack=[];showScreen(null);selected={type:'settlement',id:destination.id};inspectorDirty=true;
+   travelTo(destination.x,destination.y,destination.id);
+  }
+  return;
+ }else if(action==='holding-charter'){
+  if(id===HOLD.issuerId&&state.currentTownId===id&&!$('screenTown').classList.contains('hidden')&&p.renown>=HOLD.renown&&!p.holding.charter&&
+     holdingCommit(()=>{p.holding.charter=true},'Charter granted. Ride to '+S[HOLD.siteId].name+' to lay siege.'))showTown(id);
+  return;
+ }else if(action==='recruit'){
   const terms=recruitmentTerms(site),number=Number(quantity);
   if(!terms.access){notify('The local authorities will not enlist you while your standing is outlawed.');return}
   if(!Number.isInteger(number)||number<1||number>terms.max){
@@ -1609,6 +1647,7 @@ function renderCorridor(site){
 }
 function showTown(id){
  const site=S[id];if(!site)return;const f=F[site.faction];
+ if(id===HOLD.siteId&&!state.player.holding.owned){openHoldingSiege();return}
  const alreadyInside=state.currentTownId===id&&!$('screenTown').classList.contains('hidden');
  if(!alreadyInside)townMarketView='supplies';
  const content=$('screenTown').querySelector('.town-content');
@@ -1619,6 +1658,8 @@ function showTown(id){
  renderTownPeople(site);
  const hasSmithy=!!smithyUI&&smithyAvailable(id);
  $('townTabSmithy').hidden=!hasSmithy;
+ const owned=id===HOLD.siteId&&state.player.holding.owned;
+ $('townTabHolding').hidden=!owned;
  const marketLabel=site.marketTier==='hub'?'Major market':site.marketTier==='regional'?'Regional market':site.type==='castle'?'Castle':'Village';
  const siteLabel=site.type==='capital'?'Capital · '+marketLabel:marketLabel;
  const house=localHouse(site),specialty=ITEMS[site.specialty]?.name;
@@ -1627,7 +1668,7 @@ function showTown(id){
  $('townIdentity').innerHTML='<b>'+esc(role.title)+'</b><small>'+esc(settlementRoleText(site))+'</small>';
  if(site.type==='capital')renderGreatHall(site);
  renderCorridor(site);
- $('townName').textContent=site.name;$('townFaction').textContent=siteLabel.toUpperCase()+' · '+f.name;
+ $('townName').textContent=site.name;$('townFaction').textContent=siteLabel.toUpperCase()+' · '+(owned?state.player.name:f.name);
  const standing=Number(state.player.reputation[site.faction])||0;
  $('townDescription').textContent=house.name+' · '+(specialty?specialty+' production · ':'')+Math.round(site.prosperity)+' prosperity · '+standingLabel(standing)+' standing';
  const destinations=[
@@ -1638,6 +1679,7 @@ function showTown(id){
   {view:'news',icon:'🗞',name:'Ask around',detail:'Hear what travelers say about the roads.'}
  ];
  if(hasSmithy)destinations.splice(1,0,{view:'smithy',icon:'⚒',name:'Visit the smithy',detail:'Forge weapons, sell or salvage gear.'});
+ if(owned)destinations.unshift({view:'holding',icon:'⚒',name:'Manage your holding',detail:'Armory, garrison, stores, and castle defense.'});
  const lead=site.type==='capital'?[{section:'townPeople',icon:'⚑',name:'Great Hall',detail:'Meet the ruling household.'},destinations[0]]:
   site.type==='castle'?[destinations.find(d=>d.view==='garrison'),{section:site.id===CORRIDORS.PILOT.castleId?'townCorridor':'townPeople',
    icon:'⚑',name:site.id===CORRIDORS.PILOT.castleId?'Check the supply road':'Meet the household',
@@ -1648,7 +1690,10 @@ function showTown(id){
  const serviceCard=d=>'<button class="town-activity-card" type="button" '+(d.section?'data-town-section="'+d.section:'data-town-view="'+d.view)+
   '" aria-label="'+esc(d.name+'. '+d.detail)+'"><span class="town-activity-icon" aria-hidden="true">'+d.icon+'</span><span><b>'+esc(d.name)+
   '</b><small>'+esc(d.detail)+'</small></span><span class="town-activity-arrow" aria-hidden="true">›</span></button>';
- $('townPriority').innerHTML=lead.map(serviceCard).join('');
+ const charter=state.player.holding.charter;
+ $('townPriority').innerHTML=lead.map(serviceCard).join('')+(id===HOLD.issuerId?
+  renderActions([charter?{act:'holding-route',id,label:'Travel to '+S[HOLD.siteId].name}:
+   {act:'holding-charter',id,label:'Request charter for '+S[HOLD.siteId].name+' · '+HOLD.renown+' renown',disabled:state.player.renown<HOLD.renown}]):'');
  $('townServices').innerHTML=destinations.filter(d=>!lead.includes(d)).map(serviceCard).join('');
  const terms=recruitmentTerms(site),rest=innTreatmentPreview();
  $('townInnSummary').innerHTML=
@@ -1658,7 +1703,8 @@ function showTown(id){
   '<div class="town-service-stat"><b>'+rest.price+' denars</b><small>Room and treatment</small></div>'+
   '<p class="town-service-note">Rest until morning. Daily upkeep is '+rest.wages+' denars and '+rest.provisions+' provisions.</p>';
  const granaryBuilt=!!state.settlementProjects[id]?.granary;
- $('townGarrisonSummary').innerHTML='<div class="town-service-stat"><b>'+site.garrison.toLocaleString()+'</b><small>Garrisoned defenders</small></div><div class="town-service-stat"><b>'+terms.available+'</b><small>Volunteers available</small></div><div class="town-service-stat"><b>'+rosterCount()+' / '+MAXPARTY+'</b><small>Company capacity</small></div>';
+ const defenders=owned?groupTotal(state.player.holding.garrison)+state.player.holding.militia:site.garrison;
+ $('townGarrisonSummary').innerHTML='<div class="town-service-stat"><b>'+defenders.toLocaleString()+'</b><small>Garrisoned defenders</small></div><div class="town-service-stat"><b>'+terms.available+'</b><small>Volunteers available</small></div><div class="town-service-stat"><b>'+rosterCount()+' / '+MAXPARTY+'</b><small>Company capacity</small></div>';
  const canRest=state.player.gold>=rest.price;
  $('townInnAction').innerHTML=renderActions([{act:'rest',id,primary:true,label:canRest?'Rest until morning · '+rest.price+' denars':'Rest requires '+rest.price+' denars',disabled:!canRest}]);
  const retainer=retainerOffer(site);
@@ -1776,6 +1822,7 @@ function stashForgedWeapon(player,build){
  player.forge.items.push({id:'forge:'+player.forge.nextId++,build});
 }
 function workshopTroopGroups(item,stock){
+ if(!canManageHolding())return [];
  const choices=new Map(),p=state.player;
  for(const group of p.roster){
   const key=ARMORY.designKey(group.faction,group.tier,group.unitId);
@@ -1801,7 +1848,7 @@ function renderForgeBatch(workshop,site){
   ' denars labor · '+quote.total+' denars with purchased materials':'';
  return '<article class="workshop-row"><span class="workshop-meta"><b>'+esc(quote.weapon.name)+'</b><small>'+esc(progress)+'</small>'+
   (cost?'<small>'+esc(cost)+'</small>':'')+'</span><span class="workshop-actions">'+
-  (completed?workshopButton('issueForgeBatch',choice?'Issue weapons':'Collect weapons'):
+  (completed?workshopButton(canManageHolding()&&choice?'issueForgeBatch':'closeForgeBatch',canManageHolding()&&choice?'Issue weapons':'Collect weapons'):
    workshopButton('closeForgeBatch',batch.ready?'End order and collect '+batch.ready:'Cancel batch'))+'</span></article>';
 }
 function renderWorkshop(site){
@@ -2158,7 +2205,7 @@ function batchTroopChoices(build){
  return [...choices.values()];
 }
 function queueSmithyBatch(siteId,id,kitId){
- if(!smithyIsOpen(siteId)||!workshopSite(S[siteId]))return false;
+ if(!canManageHolding()||!smithyIsOpen(siteId)||!workshopSite(S[siteId]))return false;
  const workshop=WORKSHOPS.get(state.workshops,siteId),p=state.player;
  const build=p.forge.items.find(item=>item.id===id)?.build;
  if(build?.version!==2||unknownForgeParts(build).length){
@@ -2176,6 +2223,7 @@ function queueSmithyBatch(siteId,id,kitId){
 }
 function finishForgeBatch(workshop,issue){
  const batch=workshop.forgeBatch,p=state.player;
+ if(issue&&!canManageHolding())return '';
  if(!batch||issue&&batch.ready!==batch.quantity)return '';
  const build=batch.build,weapon=FORGE.resolve(build);
  let remaining=batch.ready;
@@ -2205,14 +2253,14 @@ function smithyInventory(siteId){
   const salvage=Object.fromEntries(FORGE_MATERIALS.filter(key=>weapon.cost[key]>=2).map(key=>[key,Math.floor(weapon.cost[key]/2)]));
   const cost=smithyQuote(build,siteId,true),unknown=recovered?unknownForgeParts(build)[0]:null;
   const workshop=available&&WORKSHOPS.get(state.workshops,siteId);
-  const canBatch=available&&build.version===2;
+  const canBatch=available&&canManageHolding()&&build.version===2;
   const hasUnknown=canBatch&&unknownForgeParts(build).length>0;
   const batchChoices=canBatch&&workshop&&!workshop.forgeBatch&&!hasUnknown?batchTroopChoices(build):[];
   const batchHint=!canBatch||batchChoices.length?'':hasUnknown?'Learn its parts to order copies.':
    !workshopSite(S[siteId])?'Batch orders are available at town and capital workshops.':
    !workshop?'Fund a workshop in the Market to order a batch.':
    workshop.forgeBatch?'This workshop already has a batch in progress.':'No compatible soldiers need this weapon.';
-  const canIssue=available&&!equipped&&build.version!==2;
+  const canIssue=available&&canManageHolding()&&!equipped&&build.version!==2;
   const troopChoices=canIssue?smithyTroopChoices(build):[];
   return {id,name:weapon.name,quantity:1,crafted:true,weapon,equipped,
    requirement:cost.requirement,bowComparison:equipped?null:cost.bowComparison,meleeComparison:equipped?null:cost.meleeComparison,
@@ -2274,7 +2322,7 @@ function processSmithyGear(siteId,id,action){
  });
 }
 function issueSmithyWeapon(siteId,id,soldierId){
- if(!smithyIsOpen(siteId))return false;
+ if(!canManageHolding()||!smithyIsOpen(siteId))return false;
  const forge=state.player.forge;
  const item=forge.equipped!==id&&forge.items.find(entry=>entry.id===id);
  if(!item||item.build.version===2)return false;
@@ -2393,7 +2441,7 @@ function learnPerk(id){
 }
 function promotionOptions(index){
  const p=state.player,g=p.roster[index];
- if(!g||g.tier>=2)return [];
+ if(!canManageHolding()||!g||g.designId||g.tier>=2)return [];
  const {ready,trainingNeeded}=partyGroupStatus(g),tier=g.tier+1,unitCost=PROMOTION_PRICE[g.tier];
  const max=Math.min(ready,Math.floor(p.gold/unitCost)),wageChange=TROOP_WAGES[tier]-TROOP_WAGES[g.tier];
  const reason=!ready?'Needs healthy troops with '+trainingNeeded+' training':!max?'Not enough denars':'';
@@ -2539,18 +2587,19 @@ function localBattleTerrain(origin,opponent){
 }
 function launchCampaignBattle(party,deploymentPlanner=false){
  if(!party?.active||!state)return;
- const troops=[];
- for(let groupIndex=0;groupIndex<state.player.roster.length;groupIndex++){
-  const g=state.player.roster[groupIndex],n=Math.max(0,g.count-(g.wounded||0));
+ const troops=[],siege=party.siege,roster=siege?holdingBattleRoster(siege.mode):state.player.roster;
+ for(let groupIndex=0;groupIndex<roster.length;groupIndex++){
+  const g=roster[groupIndex],n=Math.max(0,g.count-(g.wounded||0));
   const groupLoadout=kingdomLoadout(g.faction,g.tier,g.unitId);
   for(let slot=0;slot<n&&troops.length<MAXPARTY;slot++){
    const loadout=memberBattleLoadout(g,g.members[slot],groupLoadout);
    troops.push({groupIndex,slot,memberId:g.members[slot].id,faction:g.faction,tier:g.tier,unitId:g.unitId,
+    ...(g.designId?{combatTier:Math.floor((DESIGNS.get(state.player.holding.designs,g.designId)?.tier-1)/2)}:{}),
     loadout,profile:troopCharacter(g,slot,loadout)});
   }
  }
  const sessionId='battle-'+Date.now().toString(36)+'-'+Math.floor(Math.random()*1e7).toString(36);
- const battlePoint=party.campAssaultId!=null?party:state.player;
+ const battlePoint=party.campAssaultId!=null||siege?party:state.player;
  const tile=W.tileAt(battlePoint.x,battlePoint.y);
  const tileX=Math.floor(battlePoint.x/W.TILE),tileY=Math.floor(battlePoint.y/W.TILE);
  const battleSeed=Math.floor(W.hash(Math.floor(tileX/3),Math.floor(tileY/3))*50);
@@ -2559,6 +2608,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   const camp=party.campAssaultId!=null?CAMPS.lookup(state.hideouts,party.campAssaultId):banditCampForParty(party.id);
  const opposingLeader=partyLeader(party,camp);
  const session={status:'active',sessionId,partyId:party.id,kind:party.kind,
+  ...(siege?{siege}:{}),
   heroProfile:state.player.profile,specializations:state.player.specializations,
   enemyCommanderProfile:opposingLeader?.profile,enemyCommanderName:opposingLeader?.name,
   ...(party.kind==='bandit'?{banditProfileId:banditProfile(party).id,banditCampLevel:camp?.level||1,
@@ -2579,7 +2629,7 @@ function launchCampaignBattle(party,deploymentPlanner=false){
   try{localStorage.removeItem('ua-campaign-battle-session-v1')}catch(e){}
   notify('Browser storage is needed for campaign battles.');return;
  }
- window.location.href='campaign-battle.html?campaign=1&v=4.33'+(deploymentPlanner?'&deploy=1':'');
+ window.location.href='campaign-battle.html?campaign=1&v=4.34'+(deploymentPlanner?'&deploy=1':'');
 }
 function skirmish(id,deploymentPlanner=false){
  const party=state?.parties.find(p=>p.id===id&&p.active);
@@ -2587,8 +2637,8 @@ function skirmish(id,deploymentPlanner=false){
  if(!withinReach(state.player,party,155)){followParty(id);return}
  launchCampaignBattle(party,deploymentPlanner);
 }
-function applyTroopBattleResult(result,session){
- const roster=state.player.roster,reported=new Map();
+function applyTroopBattleResult(result,session,roster=state.player.roster){
+ const reported=new Map();
  const snapshot=session?.sessionId===result.sessionId&&Array.isArray(session?.troops)?session.troops:null;
  const eligible=new Map(),launched=snapshot&&new Map(snapshot.filter(Boolean).map(t=>[t.groupIndex+':'+t.slot,t]));
  // Without a matching legacy snapshot, the original launch order was limited to 50 fit slots.
@@ -2609,6 +2659,7 @@ function applyTroopBattleResult(result,session){
   if(!Number.isInteger(fighter?.groupIndex)||!Number.isInteger(fighter.slot)||fighter.slot<0)continue;
   const key=fighter.groupIndex+':'+fighter.slot,group=eligible.get(key);
   if(!group||reported.has(key)||!['standing','escaped','incapacitated','killed','surrendered'].includes(fighter.result))continue;
+  if(fighter.memberId!=null&&fighter.memberId!==group.members[fighter.slot].id)continue;
   if((fighter.faction!=null&&fighter.faction!==group.faction)||(fighter.tier!=null&&fighter.tier!==group.tier)||
      (fighter.unitId!=null&&fighter.unitId!==group.unitId))continue;
   reported.set(key,fighter);
@@ -2616,7 +2667,7 @@ function applyTroopBattleResult(result,session){
  const casualties={killed:0,wounded:0,survivors:0,trained:0};
  for(const [groupIndex,group] of roster.entries()){
   const healthy=[],wounded=[],healthyMembers=[],woundedMembers=[];
-  const fitCount=group.count-group.wounded,threshold=PROMOTION_TRAINING[group.tier]||0;
+  const fitCount=group.count-group.wounded,threshold=trainingThreshold(group);
   for(let slot=0;slot<fitCount;slot++){
    const fighter=reported.get(groupIndex+':'+slot),old=group.training[slot],member=group.members[slot];
    if(!fighter){healthy.push(old);healthyMembers.push(member);continue}
@@ -2635,7 +2686,6 @@ function applyTroopBattleResult(result,session){
   group.training=healthy.concat(wounded);group.members=healthyMembers.concat(woundedMembers);
   group.count=group.training.length;group.wounded=wounded.length;
  }
- state.player.roster=roster.filter(g=>g.count>0);
  return casualties;
 }
 function clearBattleRecords(){
@@ -2643,6 +2693,62 @@ function clearBattleRecords(){
   localStorage.removeItem('ua-campaign-battle-result-v1');
   localStorage.removeItem('ua-campaign-battle-session-v1');
  }catch(e){}
+}
+function consumeSiegeResult(result,session){
+ const p=state.player,h=p.holding,mode=session?.siege?.mode;
+ if(session?.sessionId!==result.sessionId||session.partyId!==HOLD.partyId||result.partyId!==HOLD.partyId||
+    session.siege?.siteId!==HOLD.siteId||result.siege?.siteId!==HOLD.siteId||result.siege.mode!==mode||
+    result.siege.breached!==(session.siege.breached===true)||
+    !(mode==='assault'&&h.charter&&!h.owned||mode==='defend'&&h.owned&&!h.defended&&state.day>=h.defenseDay))return false;
+ const previousPlayer=JSON.stringify(p),roster=holdingBattleRoster(mode),defense=mode==='defend';
+ const casualties=applyTroopBattleResult(result,session,roster);
+ p.roster=p.roster.filter(group=>group.count>0);
+ h.garrison=h.garrison.filter(group=>group.count>0);
+ if(defense)h.militia=roster.at(-1).count-roster.at(-1).wounded;
+ state.pendingBattleId=null;
+ p.hp=clamp(Math.round(100*result.heroHp/result.heroMaxHp),14,100);
+ for(const [item,spent] of [['arrows',result.heroAmmoSpent],['stones',result.stonesSpent]]){
+  if(Number.isFinite(spent))p.inventory[item]=Math.max(0,(p.inventory[item]||0)-Math.max(0,Math.floor(spent)));
+ }
+ const won=result.winner==='friend';
+ p.morale=clamp(p.morale+(won?5:-5)-casualties.killed*2-casualties.wounded,0,100);
+ let reason='';
+ const site=S[HOLD.siteId];
+ if(won){
+  if(defense){
+   h.defended=true;h.defenseDay=null;
+   reason='The counterattack was repelled. '+site.name+' remains yours.';
+  }else{
+   h.owned=true;h.preparedAt=null;h.defenseDay=state.day+3;h.defended=false;
+   if(!h.established){
+    h.established=true;h.provisions=24;h.treasury=180;h.militia=6;
+    h.stock.spear=(h.stock.spear||0)+8;h.stock.paddedArmor=(h.stock.paddedArmor||0)+8;
+   }else h.militia=Math.max(3,h.militia);
+   reason=site.name+' is held in your name. Its Armory is open. Expect a counterattack on day '+h.defenseDay+'.';
+  }
+  const gear=collectBattleGear(result,{id:HOLD.partyId,kind:'siege',strength:session.enemyCount},session);
+  p.gold+=defense?160:120;grantXP(defense?160:110);p.renown+=defense?3:2;
+  if(gear.length)reason+=' Gear recovered: '+gear.join(', ')+'.';
+ }else if(defense){
+  h.defenseDay=state.day+1;
+  reason='Your company pulled back inside the castle. A second assault is expected on day '+h.defenseDay+'.';
+ }else{
+  h.preparedAt=null;
+  const survivors=Number.isInteger(result.enemySurvivors)?result.enemySurvivors:h.defenders;
+  h.defenders=clamp(survivors,8,h.defenders);
+  reason='The castle remains under renegade control. Rally your company to try again.';
+ }
+ if(!saveGame(true)){
+  state.player=JSON.parse(previousPlayer);state.pendingBattleId=result.sessionId;
+  notify('Battle result kept for retry. Browser storage is full or unavailable.');return true;
+ }
+ clearBattleRecords();
+ log(reason);selected={type:'settlement',id:HOLD.siteId};inspectorDirty=true;refreshUI();
+ $('aftermathTitle').textContent=won?(defense?'Castle defended':'Castle captured'):'Siege company withdrawn';
+ $('aftermathDetails').innerHTML='<b>'+esc(reason)+'</b><p>'+casualties.killed+' killed or captured · '+casualties.wounded+
+  ' wounded · '+casualties.survivors+' returned fit.</p><p>Hero health '+p.hp+'%.</p>';
+ $('aftermathInn').classList.add('hidden');
+ modalStack=[];showScreen('screenAftermath');return true;
 }
 function collectBattleGear(result,party,session){
  const recovered=new Map(),crafted=[];
@@ -2693,12 +2799,14 @@ function consumeBattleResult(){
   }
   clearBattleRecords();
   const party=state.parties.find(p=>p.id===session.partyId&&p.active);
-  if(party&&withinReach(state.player,party,155))openEncounter(party);
+  if(session.siege?.siteId===HOLD.siteId)openHoldingSiege();
+  else if(party&&withinReach(state.player,party,155))openEncounter(party);
   else notify('Deployment cancelled.');
   return true;
  }
  if(!['friend','foe','draw','retreat'].includes(result.winner)||!Array.isArray(result.entries)||
     !Number.isFinite(result.heroHp)||!Number.isFinite(result.heroMaxHp)||result.heroMaxHp<=0)return false;
+ if(session?.siege||result.siege||result.partyId===HOLD.partyId)return consumeSiegeResult(result,session);
  state.pendingBattleId=null;state.followPartyId=null;
  const p=state.player,roadParty=state.parties.find(a=>a.id===result.partyId);
  const campId=session?.campAssaultId;
@@ -2718,6 +2826,7 @@ function consumeBattleResult(){
   changeStanding(party.faction,-28);log('Raiding a merchant caravan damaged your standing with '+F[party.faction].name+'.');
  }
  const casualties=applyTroopBattleResult(result,session);
+ p.roster=p.roster.filter(group=>group.count>0);
  const pursuit=result.heroPractice,practiceReport=[];
  const practiceSources={melee:'landed melee hits',archery:'landed ranged hits',riding:'mounted movement'};
  if(session?.sessionId===result.sessionId){
@@ -2923,9 +3032,10 @@ function drawLocations(){
  for(const s of S){
   if(!settlementMapVisible(s,camera.zoom)||!inView(s.x,s.y,190))continue;
   const f=F[s.faction],r=settlementGlyphRadius(s);
-  const isSel=selected?.type==='settlement'&&selected.id===s.id;
+  const isSel=selected?.type==='settlement'&&selected.id===s.id,owned=s.id===HOLD.siteId&&state.player.holding.owned;
   if(isSel){ctx.beginPath();ctx.arc(s.x,s.y,r+19,0,6.283);ctx.strokeStyle='#ffe5a5';ctx.lineWidth=4;ctx.stroke()}
   paintSettlementMarker(ctx,s,r);
+  if(owned){ctx.beginPath();ctx.arc(s.x,s.y,r+8,0,Math.PI*2);ctx.strokeStyle='#83d6ac';ctx.lineWidth=4;ctx.stroke()}
   if(s.type==='capital')drawFlag(s.x+r+3,s.y,f);
   if(s.type==='village')drawVillageSpecialty(s,r);
   if(isSel&&state.options.labels||settlementLabelVisible(s,camera.zoom))labels.push({site:s,r,priority:isSel?0:s.type==='capital'?1:s.marketTier==='hub'?2:s.type==='village'?4:3});
@@ -3323,6 +3433,414 @@ function crossLandmark(place){
  focus=state.options.follow;inspectorDirty=true;refreshUI();
 }
 function renderActions(items){return items.map(a=>'<button class="btn'+(a.primary?' primary':'')+'" data-act="'+a.act+'"'+(a.id!==undefined?' data-id="'+a.id+'"':'')+(a.disabled?' disabled':'')+'>'+esc(a.label)+'</button>').join('')}
+function holdingGear(id,catalog=state?.player.holding.catalog){
+ const build=catalog?.[id];
+ if(build){
+  const weapon=FORGE.resolve(build);
+  if(!weapon)return null;
+  const base=weapon.baseWeapon||build.baseWeapon||(build.category==='bow'?'bow':'sword'),baseGear=holdingGear(base,{});
+  if(!baseGear)return null;
+  return {...baseGear,base,name:weapon.name,weapon,price:baseGear.price+Math.max(0,Number(weapon.cost?.gold)||0)};
+ }
+ const item=Object.hasOwn(ITEMS,id)&&ITEMS[id];
+ if(!item)return null;
+ const ranged=HOLD_RANGED.includes(id),slot=ranged?'ranged':id==='ridingHorse'?'mount':item.slot;
+ if(!Object.hasOwn(HOLD_SLOTS,slot))return null;
+ const minTier={plateArmor:5,mailArmor:3,greatsword:3,lance:2,crossbow:2,horsebow:2}[id]||1;
+ const roles=id==='javelin'?['infantry']:id==='horsebow'?['horseArcher']:id==='crossbow'?['archer']:
+  id==='bow'?['archer','horseArcher']:id==='ridingHorse'?['cavalry','horseArcher']:undefined;
+ return {name:item.name,base:id,slot,price:item.price,minTier,roles,twoHanded:['greatsword','pike','bow','crossbow','horsebow'].includes(id),
+  requirements:id==='plateArmor'?{attributes:{strength:12}}:id==='mailArmor'?{attributes:{strength:7}}:
+   id==='ridingHorse'?{skills:{riding:15}}:undefined};
+}
+function normalizeHolding(raw){
+ const amount=(value,limit=1e6)=>Number.isFinite(value)?clamp(Math.floor(value),0,limit):0;
+ const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+ const catalog=Object.create(null);
+ for(const [id,value] of Object.entries(record(raw?.catalog))){
+  const build=FORGE.normalizeBuild(value);
+  if(build&&forgedGearKey(build)===id)catalog[id]=build;
+ }
+ const stock=Object.fromEntries(Object.entries(record(raw?.stock)).filter(([id])=>holdingGear(id,catalog))
+  .map(([id,count])=>[id,amount(count,10000)]));
+ const owned=raw?.owned===true;
+ return {owned,charter:owned||raw?.charter===true,preparedAt:Number.isFinite(raw?.preparedAt)?raw.preparedAt:null,
+  defenders:Number.isInteger(raw?.defenders)?clamp(raw.defenders,8,24):16,
+  defenseDay:owned?amount(raw?.defenseDay)||null:null,defended:owned&&raw?.defended===true,established:owned||raw?.established===true,
+  provisions:amount(raw?.provisions),treasury:amount(raw?.treasury),militia:amount(raw?.militia,12),
+  garrison:owned&&Array.isArray(raw?.garrison)?raw.garrison:[],stock,catalog,
+  designs:DESIGNS.normalize(raw?.designs,{gear:id=>holdingGear(id,catalog)})};
+}
+function forgedGearKey(build){return 'forged:'+FORGE.resolve(build)?.id}
+function canManageHolding(){
+ return !!state?.player.holding.owned&&state.currentTownId===HOLD.siteId&&
+  !$('screenTown').classList.contains('hidden')&&withinReach(state.player,S[HOLD.siteId],TOWN_ENTRY_RANGE);
+}
+function designLoadout(design){
+ const gear=Object.fromEntries(Object.entries(design.equipment).map(([slot,id])=>[slot,id&&holdingGear(id)]));
+ const loadout={name:design.name,role:design.role,weapon:gear.weapon.base,weaponName:gear.ranged?.name||gear.weapon.name,
+  sidearmName:gear.ranged?gear.weapon.name:undefined,ranged:gear.ranged?.base||null,armor:gear.armor?gear.armor.base.replace('Armor',''):'none',
+  shield:gear.shield?gear.shield.base.replace('Shield',''):null,horseArmor:'none'};
+ if(gear.weapon.weapon)applyMeleeLoadout(loadout,gear.weapon.weapon);
+ if(gear.ranged?.weapon)loadout.rangedStats=gear.ranged.weapon.stats;
+ return loadout;
+}
+function trainingThreshold(group){return group.designId?4:PROMOTION_TRAINING[group.tier]||0}
+function troopWage(group){
+ const design=group.designId&&DESIGNS.get(state.player.holding.designs,group.designId);
+ return design?Math.ceil(1+design.tier*2+Object.values(design.equipment).reduce((sum,id)=>sum+(holdingGear(id)?.price||0),0)*.015):TROOP_WAGES[group.tier];
+}
+const groupTotal=groups=>groups.reduce((sum,group)=>sum+group.count,0);
+const campaignTime=()=>state.day*24+state.hour;
+function advanceHolding(){
+ const h=state.player.holding;
+ if(!h.owned)return;
+ const source=ensureMarket(S[HOLD.villageId]);
+ if((state.villageRaidDays[HOLD.villageId]||0)<state.day-1&&source.stock.grain>=3&&h.provisions<48){
+  source.stock.grain-=3;h.provisions+=3;
+ }
+ const count=groupTotal(h.garrison),need=Math.ceil((count+h.militia)/8);
+ const wages=h.garrison.reduce((sum,group)=>sum+group.count*troopWage(group),0);
+ const supplied=h.provisions>=need,paid=h.treasury>=wages;
+ h.provisions=Math.max(0,h.provisions-need);h.treasury=Math.max(0,h.treasury-wages);
+ if(supplied&&paid){
+  for(const group of h.garrison)group.wounded=Math.max(0,group.wounded-1);
+  if(state.day%2===0&&h.militia<12)h.militia++;
+ }else if(count||h.militia)log('The garrison at '+S[HOLD.siteId].name+' needs '+(!supplied&&!paid?'provisions and wages.':!supplied?'provisions.':'wages.'));
+}
+function holdingCommit(change,message){
+ const previous=JSON.stringify(state.player);
+ change();
+ if(!saveGame(true)){state.player=JSON.parse(previous);notify('Could not write the campaign save.');return false}
+ if(message){log(message);notify(message)}
+ inspectorDirty=true;refreshUI();return true;
+}
+function convoyMilitia(){
+ const h=state.player.holding;
+ return {faction:6,tier:0,count:h.militia,wounded:0,training:Array(h.militia).fill(0),
+  members:Array.from({length:h.militia},(_,slot)=>({id:-20000-slot,service:0,dutyPractice:{}}))};
+}
+function holdingBattleRoster(mode){
+ const h=state.player.holding;
+ return mode==='defend'?h.garrison.concat(state.player.roster,convoyMilitia()):state.player.roster;
+}
+function siegeModel(){
+ const h=state.player.holding,site=S[HOLD.siteId],defense=h.owned;
+ const ready=h.preparedAt!=null&&h.preparedAt<=campaignTime();
+ const materials=Object.entries(HOLD_PREP).every(([id,count])=>state.player.inventory[id]>=count);
+ const hours=h.preparedAt==null?0:Math.max(0,Math.ceil(h.preparedAt-campaignTime()));
+ return {status:site.name,subtitle:site.name,phase:defense?'Defend the hold':ready?'Breach ready':hours?'Preparing the breach':'Siege camp',
+  attacker:defense?'Returning garrison':'Your company',defender:defense?state.player.name:'Renegade garrison',
+  wall:ready&&!defense?'Breached wall':'Intact wall',food:state.player.food,
+  days:defense?'Counterattack available':hours?hours+' hours until breach':h.defenders+' defenders',
+  actions:defense?[{id:'defend',label:'Defend the castle',enabled:true}]:
+   h.charter?[
+    {id:'prepare',label:'Prepare breach',enabled:h.preparedAt==null&&materials,reason:h.preparedAt!=null?'Breach preparation started.':materials?'':'Requires 4 timber, 2 iron and 1 tool.'},
+    {id:'wait',label:'Wait '+hours+' hours',enabled:hours>0&&state.player.food>=2,reason:hours<=0?'A breach must be under construction.':state.player.food<2?'Requires 2 provisions.':''},
+    {id:'assault',label:ready?'Storm the breach':'Assault the gate',enabled:true}
+   ]:[{id:'charter-info',label:'Charter required',enabled:false,reason:'Speak to the Great Hall at '+S[HOLD.issuerId].name+' with '+HOLD.renown+' renown.'}]};
+}
+function openHoldingSiege(){
+ if(!withinReach(state.player,S[HOLD.siteId],TOWN_ENTRY_RANGE))return;
+ state.currentTownId=null;holdingUI?.renderSiege(siegeModel());openModal('screenSiege');
+}
+function siegeAction(action){
+ const p=state.player,h=p.holding,site=S[HOLD.siteId];
+ if($('screenSiege').classList.contains('hidden')||!withinReach(p,site,TOWN_ENTRY_RANGE)||
+    !siegeModel().actions.find(item=>item.id===action&&item.enabled))return;
+ if(action==='prepare'){
+  holdingCommit(()=>{
+   for(const [id,count] of Object.entries(HOLD_PREP))p.inventory[id]-=count;
+   h.preparedAt=campaignTime()+12;
+  },'Breach works started. Keep the company supplied for 12 hours.');
+ }else if(action==='wait'){
+  const hours=Math.max(0,h.preparedAt-campaignTime());
+  p.food-=2;advanceCampaignHours(hours);saveGame(true);refreshUI();
+ }else if(action==='assault'||action==='defend'){
+  const mode=action==='defend'?'defend':'assault',breached=mode==='assault'&&h.preparedAt!=null&&h.preparedAt<=campaignTime();
+  const count=mode==='defend'?24:h.defenders;
+ const roster=holdingBattleRoster(mode);
+  if(!roster.some(group=>group.count>group.wounded)){notify('Bring fit soldiers before you give battle.');return}
+  const enemyTroops=Array.from({length:count},(_,slot)=>({faction:site.faction,tier:slot%5===0?1:0,groupIndex:0,slot}));
+  launchCampaignBattle({id:HOLD.partyId,kind:'siege',faction:site.faction,active:true,strength:count,x:site.x,y:site.y,
+   siege:{siteId:site.id,siteName:site.name,mode,breached,enemyTroops}},true);
+  return;
+ }
+ holdingUI?.renderSiege(siegeModel());
+}
+let holdingTab='armory',holdingSelected=null,holdingDraft=null,holdingDraftKind=null;
+let holdingRefitGroup=null,holdingPromotionGroup=null,holdingPromotionBranch=null;
+function resetHoldingEditor(){
+ holdingTab='armory';holdingSelected=null;holdingDraft=null;holdingDraftKind=null;
+ holdingRefitGroup=null;holdingPromotionGroup=null;holdingPromotionBranch=null;
+}
+function carriedHoldingGear(){
+ const p=state.player,items=Object.create(null);
+ for(const [id,count] of Object.entries(p.inventory)){
+  const gear=holdingGear(id,{});
+  if(gear&&Number.isSafeInteger(count)&&count>0)items[id]={count};
+ }
+ for(const item of p.forge.items){
+  if(p.forge.equipped===item.id)continue;
+  const id=forgedGearKey(item.build);
+  items[id]??={count:0,build:item.build,ids:[]};
+  items[id].count++;items[id].ids.push(item.id);
+ }
+ return items;
+}
+function draftGear(carried,id){return holdingGear(id)||holdingGear(id,{[id]:carried[id]?.build})}
+function depositHoldingGear(h,carried,id){
+ const available=carried[id],p=state.player;
+ if(available.build){
+  h.catalog[id]=available.build;
+  p.forge.items=p.forge.items.filter(item=>item.id!==available.ids[0]);
+ }else p.inventory[id]--;
+ h.stock[id]=(h.stock[id]||0)+1;
+}
+function gearDelta(from,to){
+ const delta={};
+ for(const [items,direction] of [[from,-1],[to,1]])for(const id of Object.values(items||{})){
+  if(id)delta[id]=(delta[id]||0)+direction;
+ }
+ return delta;
+}
+function withdrawKit(stock,delta){
+ if(Object.entries(delta).some(([id,count])=>count>(stock[id]||0)))return false;
+ for(const [id,count] of Object.entries(delta))stock[id]=(stock[id]||0)-count;
+ return true;
+}
+function addHoldingMembers(roster,source,members){
+ let target=roster.find(group=>group.faction===source.faction&&group.tier===source.tier&&group.unitId===source.unitId&&group.designId===source.designId);
+ if(!target){target={faction:source.faction,tier:source.tier,unitId:source.unitId,designId:source.designId,count:0,wounded:0,training:[],members:[]};roster.push(target)}
+ for(const row of members){
+  const slot=row.wounded?target.count:target.count-target.wounded;
+  target.members.splice(slot,0,row.member);target.training.splice(slot,0,row.training);
+  target.count++;target.wounded+=Number(row.wounded);
+ }
+}
+function holdingRows(group,slots){
+ const rows=slots.map(slot=>({member:group.members[slot],training:group.training[slot],wounded:slot>=group.count-group.wounded}));
+ for(const slot of [...slots].sort((a,b)=>b-a)){group.members.splice(slot,1);group.training.splice(slot,1)}
+ group.count-=rows.length;group.wounded-=rows.filter(row=>row.wounded).length;
+ return rows;
+}
+function holdingDesignCheck(h,draft,carried){
+ if(!draft)return null;
+ const result=DESIGNS.validate(h.designs,draft,{gear:id=>draftGear(carried,id)});
+ const previous=DESIGNS.get(h.designs,draft.id);
+ const parent=draft.parentId&&DESIGNS.get(h.designs,draft.parentId,draft.parentRevision);
+ const required=[...new Set(Object.values(draft.equipment))].filter(id=>id&&
+  !Object.values(previous?.equipment||{}).includes(id)&&!Object.values(parent?.equipment||{}).includes(id)&&!(h.stock[id]>0));
+ for(const id of required)if(!carried[id]?.count)result.errors.push('Bring '+(draftGear(carried,id)?.name||id)+' to the armory first.');
+ result.valid=!result.errors.length;
+ return {...result,required};
+}
+function holdingRecruitQuote(design,h){
+ if(!design||design.parentId)return {enabled:false,reason:'Select the rank-one design.'};
+ const gear=Object.values(design.equipment).reduce((sum,id)=>sum+(holdingGear(id)?.price||0),0);
+ const cost=Math.ceil(18+design.tier*12+gear*.3);
+ const available=Math.min(...Object.values(design.equipment).filter(Boolean).map(id=>h.stock[id]||0));
+ const max=Math.min(available,MAXPARTY-rosterCount(),Math.floor(state.player.gold/cost));
+ return {enabled:max>0,reason:available<1?'Deposit a complete kit in the armory.':max<1?'Company is full or hiring funds are short.':cost+' denars per recruit',cost,max};
+}
+function holdingSupplyRows(h,carried){
+ const rows=[{id:'provisions',name:'Provisions',stock:h.provisions,dailyUse:Math.ceil((groupTotal(h.garrison)+h.militia)/8),canTransfer:state.player.food>0,transferLimit:state.player.food},
+  {id:'treasury',name:'Garrison treasury',stock:h.treasury,dailyUse:h.garrison.reduce((sum,g)=>sum+g.count*troopWage(g),0),canTransfer:state.player.gold>0,transferLimit:state.player.gold}];
+ for(const id of new Set([...Object.keys(h.stock),...Object.keys(carried)])){
+  const gear=draftGear(carried,id);
+  if(gear)rows.push({id,name:gear.name,stock:h.stock[id]||0,canTransfer:!!carried[id]?.count,transferLimit:carried[id]?.count||0});
+ }
+ return rows;
+}
+function renderHolding(){
+ if(!canManageHolding())return;
+ const p=state.player,h=p.holding,site=S[HOLD.siteId],carried=carriedHoldingGear();
+ const design=holdingSelected&&DESIGNS.get(h.designs,holdingSelected);
+ const draft=holdingDraft,checked=holdingDesignCheck(h,draft,carried);
+ const parent=draft?.parentId?DESIGNS.get(h.designs,draft.parentId,draft.parentRevision):null;
+ const caps=draft&&DESIGNS.caps[draft.tier],points={available:0,used:0};
+ const allocations=draft&&caps?['attributes','skills'].flatMap(kind=>DESIGNS[kind].map(key=>{
+  const attribute=kind==='attributes',min=parent?.profile[kind][key]??(attribute?3:5),value=draft.profile[kind][key];
+  points.used+=value-min;
+  return {field:kind+'.'+key,label:(attribute?STATS.ATTRIBUTES[key]:STATS.SKILLS[key])||key,value,min,max:caps[attribute?'attribute':'skill'],step:1};
+ })):[]; 
+ if(caps)points.available=caps.attributePoints+caps.skillPoints;
+ const list=DESIGNS.list(h.designs),toRow=(group,id)=>({id:String(id),name:troopName(group),
+  tier:group.designId?DESIGNS.get(h.designs,group.designId)?.tier:group.tier+1,count:group.count,wounded:group.wounded,
+  ready:group.training.slice(0,group.count-group.wounded).filter(value=>value>=trainingThreshold(group)).length});
+ const company=p.roster.map((group,id)=>({...toRow(group,id),canLeave:groupTotal(h.garrison)<HOLD.capacity,
+  transferLimit:Math.min(group.count,HOLD.capacity-groupTotal(h.garrison))}));
+ const stored=h.garrison.map((group,id)=>({...toRow(group,id),canTake:rosterCount()<MAXPARTY,transferLimit:Math.min(group.count,MAXPARTY-rosterCount())}));
+ const refittable=design?p.roster.flatMap((group,id)=>group.designId===design.id&&group.members.some(member=>member.gearRevision!==design.revision)?[toRow(group,id)]:[]):[];
+ const branches=design?list.filter(row=>row.parentId===design.id):[];
+ const promotionGroups=design?p.roster.flatMap((group,id)=>group.designId===design.id?[toRow(group,id)]:[]):[];
+ const slots=draft?Object.entries(HOLD_SLOTS).map(([id,label])=>{
+  const itemId=draft.equipment[id];
+  const ids=new Set([...Object.keys(ITEMS),...Object.keys(h.catalog),...Object.keys(carried)]);
+  const options=Array.from(ids).flatMap(key=>{
+   const gear=draftGear(carried,key);
+   if(gear?.slot!==id)return [];
+   const restriction=gear.minTier>draft.tier?'Requires rank '+gear.minTier:
+    gear.roles&&!gear.roles.includes(draft.role)?'Requires '+gear.roles.map(role=>DESIGNS.roles[role]).join(' or '):'';
+   const known=key===itemId||!!(h.stock[key]||carried[key]?.count||parent?.equipment[id]===key);
+   return [{id:key,name:gear.name,known,eligible:!restriction&&known,reason:restriction||(!known?'Bring this item to the armory.':''),stats:gear.weapon?.stats}];
+  });
+  if(id!=='weapon')options.unshift({id:'',name:'Empty',known:true,eligible:true});
+  return {id,label,itemId,itemName:draftGear(carried,itemId)?.name||'Empty',options};
+ }):[];
+ holdingUI?.render({site:{id:site.id,name:site.name,type:'Castle',owner:p.name,isPlayerOwned:true},activeTab:holdingTab,playerGold:p.gold,
+  tabs:[{id:'armory',label:'Troop designs',available:true},{id:'garrison',label:'Garrison',available:true},{id:'supplies',label:'Stores',available:true},{id:'siege',label:'Defense',available:true}],
+  company:{count:rosterCount(),capacity:MAXPARTY,groups:company},
+  garrison:{count:groupTotal(h.garrison),capacity:HOLD.capacity,groups:stored},
+  supplies:{items:holdingSupplyRows(h,carried),treasury:h.treasury,provisions:h.provisions,status:'Daily grain comes from '+S[HOLD.villageId].name+'.'},
+  armory:{tree:DESIGNS.tree(h.designs),selectedId:holdingSelected,draft:draft&&{...draft,kind:holdingDraftKind},
+   canCreate:!list.length,canBranch:!!design&&design.tier<6&&branches.length<2,
+   roles:Object.entries(DESIGNS.roles).map(([id,label])=>({id,label})),parents:parent?[parent]:[],points,allocations,slots,
+   quote:checked&&{valid:checked.valid,errors:checked.errors,cost:checked.quote.recruit,points:points.used,gearCount:checked.required.length,
+    gearPreview:slots.filter(slot=>slot.itemId).map(slot=>({name:slot.itemName,detail:slot.label}))},
+   canSave:!!checked?.valid,canRefit:refittable.length>0,refit:refittable.length?{groups:refittable,groupId:holdingRefitGroup,
+    max:refittable.find(group=>group.id===holdingRefitGroup)?.count||20}:null,recruit:holdingRecruitQuote(design,h),
+   promotion:branches.length&&promotionGroups.length?{enabled:promotionGroups.some(group=>group.ready),branches,groups:promotionGroups,
+    groupId:holdingPromotionGroup,designId:holdingPromotionBranch,reason:'Needs four training and equipment for the selected branch.'}:null},
+  siege:h.defended?{status:'Castle secure',phase:'Counterattack repelled',actions:[]}:
+   {status:h.defenseDay<=state.day?'Counterattack at the gates':'Garrison on alert',phase:'Day '+h.defenseDay,
+    defender:groupTotal(h.garrison)+' garrison · '+h.militia+' militia',
+    actions:[{id:'open-defense',label:'Prepare to defend',enabled:h.defenseDay<=state.day,reason:h.defenseDay>state.day?'The returning army is expected on day '+h.defenseDay+'.':''},
+     {id:'wait-defense',label:'Wait 12 hours',enabled:h.defenseDay>state.day&&p.food>=2,reason:p.food<2?'Requires 2 provisions.':''}]}});
+ const legacy=$('holdingStandardPromotions');
+ legacy.innerHTML=holdingTab==='armory'?'<h3>Faction troop promotions</h3>'+p.roster.map((group,index)=>
+  !group.designId&&group.tier<2?'<details><summary>'+esc(troopName(group))+'</summary>'+renderQuantityAction('promote',index)+'</details>':'').join(''):'';
+}
+function holdingAction(event){
+ if(event.type==='siege-action'&&!$('screenSiege').classList.contains('hidden')){siegeAction(event.action);return}
+ if(!canManageHolding())return;
+ const p=state.player,h=p.holding,quantity=Number(event.quantity??1);
+ const memberCount=Number.isInteger(quantity)&&quantity>=1&&quantity<=MAXPARTY;
+ const design=holdingSelected&&DESIGNS.get(h.designs,holdingSelected);
+ const carried=carriedHoldingGear();
+ let changed=false;
+ switch(event.type){
+  case 'tab':
+   if(['garrison','supplies','armory','siege'].includes(event.tabId??event.tab))holdingTab=event.tabId??event.tab;
+   break;
+  case 'design-select':
+  case 'design-edit':
+   holdingSelected=event.designId??event.id;
+   holdingDraftKind='edit';
+   holdingDraft=DESIGNS.draft(h.designs,{kind:'edit',id:holdingSelected});
+   holdingRefitGroup=null;holdingPromotionGroup=null;holdingPromotionBranch=null;
+   break;
+  case 'design-new':
+   holdingDraftKind=event.kind;
+   holdingDraft=DESIGNS.draft(h.designs,{kind:event.kind,parentId:event.parentId,name:event.kind==='child'?'Company veteran':'Company recruit'});
+   break;
+  case 'design-field':{
+   const [kind,key]=String(event.field).split('.');
+   if(holdingDraft&&['name','role'].includes(kind))holdingDraft[kind]=event.value;
+   if(holdingDraft&&['attributes','skills'].includes(kind)&&DESIGNS[kind].includes(key))holdingDraft.profile[kind][key]=Number(event.value);
+   break;
+  }
+  case 'design-slot-item':
+   if(holdingDraft&&Object.hasOwn(HOLD_SLOTS,event.slot))holdingDraft.equipment[event.slot]=event.itemId||null;
+   break;
+  case 'design-save':{
+   const check=holdingDesignCheck(h,holdingDraft,carried);
+   if(!check?.valid)break;
+   const saved=DESIGNS.save(h.designs,holdingDraft,{gear:id=>draftGear(carried,id)});
+   if(saved.valid&&holdingCommit(()=>{
+    for(const id of check.required)depositHoldingGear(h,carried,id);
+    h.designs=saved.state;
+   },'Saved '+saved.design.name+' · revision '+saved.design.revision+'.')){
+    holdingSelected=saved.design.id;holdingDraftKind='edit';holdingDraft=DESIGNS.draft(saved.state,{kind:'edit',id:holdingSelected});
+   }
+   break;
+  }
+  case 'garrison-transfer':{
+   if(!['take','leave','deposit','withdraw'].includes(event.direction))break;
+   const incoming=event.direction==='leave'||event.direction==='deposit';
+   const source=incoming?p.roster:h.garrison,target=incoming?h.garrison:p.roster;
+   const group=source[Number(event.groupId)],limit=incoming?HOLD.capacity:MAXPARTY;
+   if(!memberCount||!group||quantity>group.count||groupTotal(target)+quantity>limit){notify('Choose a quantity that fits the destination.');break}
+   changed=holdingCommit(()=>{
+    addHoldingMembers(target,group,holdingRows(group,Array.from({length:quantity},(_,slot)=>slot)));
+    if(!group.count)source.splice(source.indexOf(group),1);
+   },'Transferred '+quantity+' soldiers.');
+   break;
+  }
+  case 'supply-buy':
+  case 'supply-transfer':{
+   const id=event.itemId??event.id,amount=Number(event.quantity??1);
+   if(!Number.isSafeInteger(amount)||amount<1)break;
+   if(id==='provisions'||id==='treasury'){
+    const key=id==='provisions'?'food':'gold';
+    const withdrawn=['withdraw','take','out'].includes(event.direction);
+    if(amount>(withdrawn?h[id]:p[key])){notify('There are not enough supplies to transfer.');break}
+    changed=holdingCommit(()=>{p[key]+=withdrawn?amount:-amount;h[id]+=withdrawn?-amount:amount},'Stores updated.');
+   }else if(carried[id]?.count>=amount){
+    changed=holdingCommit(()=>{for(let i=0;i<amount;i++)depositHoldingGear(h,carriedHoldingGear(),id)},'Equipment deposited.');
+   }else notify('There are not enough spare items to deposit.');
+   break;
+  }
+  case 'armory-recruit':{
+   const quote=holdingRecruitQuote(design,h);
+   if(!memberCount||quantity>(quote.max||0)){notify('Check armory stock, hiring funds and company capacity.');break}
+   changed=holdingCommit(()=>{
+    for(let i=0;i<quantity;i++)withdrawKit(h.stock,gearDelta(null,design.equipment));
+    p.gold-=quote.cost*quantity;
+    const rows=Array.from({length:quantity},()=>({training:0,wounded:false,member:{id:p.nextTrooperId++,service:0,dutyPractice:{},
+     designRevision:design.revision,gearRevision:design.revision}}));
+    addHoldingMembers(p.roster,{faction:p.origin,tier:0,designId:design.id},rows);
+   },'Recruited '+quantity+' · '+design.name+'.');
+   break;
+  }
+  case 'armory-refit-target':holdingRefitGroup=event.targetId;break;
+  case 'promotion-design':holdingPromotionBranch=event.designId;break;
+  case 'promotion-group':holdingPromotionGroup=event.groupId;break;
+  case 'armory-promote':
+  case 'armory-refit':{
+   const promoting=event.type==='armory-promote',group=event.groupId==null||event.groupId===''?null:p.roster[Number(event.groupId)];
+   const target=promoting?DESIGNS.get(h.designs,event.designId):design;
+   if(!target||!memberCount||!group||group.designId!==(promoting?target.parentId:target.id))break;
+   const stock={...h.stock},slots=[];
+   const gearValue=Object.values(target.equipment).reduce((sum,id)=>sum+(holdingGear(id)?.price||0),0);
+   const cost=promoting?Math.ceil(20+target.tier*18+gearValue*.2):0;
+   if(p.gold<cost*quantity){notify('Not enough denars for training.');break}
+   for(let slot=0;slot<(promoting?group.count-group.wounded:group.count)&&slots.length<quantity;slot++){
+    const member=group.members[slot],old=DESIGNS.get(h.designs,group.designId,member.gearRevision);
+    const trained=DESIGNS.get(h.designs,group.designId,member.designRevision);
+    if(promoting){
+     if(group.training[slot]<trainingThreshold(group))continue;
+     if(['attributes','skills'].some(kind=>DESIGNS[kind].some(key=>target.profile[kind][key]<trained.profile[kind][key])))continue;
+    }else{
+     if(member.gearRevision===target.revision||trained.role!==target.role)continue;
+     const adapted={...target,revision:target.revision+1,profile:trained.profile};
+     if(!DESIGNS.validate(h.designs,adapted,{gear:holdingGear}).valid)continue;
+    }
+    if(withdrawKit(stock,gearDelta(old.equipment,target.equipment)))slots.push(slot);
+   }
+   if(slots.length!==quantity){notify('The requested quantity needs compatible soldiers and spare equipment.');break}
+   changed=holdingCommit(()=>{
+    h.stock=stock;p.gold-=cost*quantity;
+    if(promoting){
+     const rows=holdingRows(group,slots);
+     for(const row of rows){row.training=0;row.member.designRevision=target.revision;row.member.gearRevision=target.revision}
+     addHoldingMembers(p.roster,{faction:group.faction,tier:0,designId:target.id},rows);
+     if(!group.count)p.roster.splice(p.roster.indexOf(group),1);
+    }else for(const slot of slots)group.members[slot].gearRevision=target.revision;
+   },(promoting?'Promoted ':'Refitted ')+quantity+' · '+target.name+'.');
+   break;
+  }
+  case 'siege-action':
+   if(event.action==='open-defense'&&!h.defended&&state.day>=h.defenseDay){openHoldingSiege();return}
+   if(event.action==='wait-defense'&&!h.defended&&state.day<h.defenseDay&&p.food>=2){
+    p.food-=2;advanceCampaignHours(12);saveGame(true);refreshUI();changed=true;
+   }
+   break;
+ }
+ if(changed)inspectorDirty=true;
+ renderHolding();
+}
+const holdingUI=window.UAHoldingUI?.create({root:$('holdingPanel'),siegeRoot:$('siegePanel'),onAction:holdingAction});
 const smithyUI=window.UASmithyUI?.create({
  quote:smithyQuote,craft:craftSmithyWeapon,inventory:smithyInventory,equip:equipSmithyWeapon,
  process:processSmithyGear,issue:issueSmithyWeapon,options:smithyOptions,learn:learnSmithyPattern,batch:queueSmithyBatch,
@@ -3334,6 +3852,7 @@ function setTownView(name,focusTab=false){
  for(const tab of tabs){const active=tab.dataset.townView===name;tab.setAttribute('aria-selected',active?'true':'false');tab.classList.toggle('is-active',active);tab.tabIndex=active?0:-1;if(active&&focusTab)tab.focus()}
  for(const panel of panels)panel.hidden=panel.dataset.townPanel!==name;
  if(name==='smithy')smithyUI?.showTown(state.currentTownId);
+ if(name==='holding')renderHolding();
 }
 function townRumor(site){
  const {castleId,townId,villageId}=CORRIDORS.PILOT;
@@ -3359,10 +3878,12 @@ function refreshInspector(){
   const site=S[selected.id],f=F[site.faction],distance=Math.round(dist(state.player.x,state.player.y,site.x,site.y));
   const close=withinReach(state.player,site,TOWN_ENTRY_RANGE);
   const role=PLACE_ROLES.get(placeRoles,site.id);
-  html='<div class="smallcaps">'+esc(role.title)+' · '+esc(f.name)+'</div><h2>'+esc(site.name)+'</h2><div class="banner-strip" style="background:'+f.color+'"></div>';
+  const holding=site.id===HOLD.siteId?state.player.holding:null;
+  html='<div class="smallcaps">'+esc(role.title)+' · '+esc(holding?.owned?state.player.name:holding?'Renegade garrison':f.name)+'</div><h2>'+esc(site.name)+'</h2><div class="banner-strip" style="background:'+(holding?.owned?'#83d6ac':f.color)+'"></div>';
   html+='<p>'+esc(settlementRoleText(site))+'</p>';
   html+='<div class="smallcaps">'+(close?'YOU ARE AT THE GATES':'DISTANCE: '+distance+' MAP UNITS')+'</div>';
-  if(close){const terms=recruitmentTerms(site);html+=renderActions([{act:'visit',id:site.id,label:'🏰 Enter settlement',primary:true},{act:'recruit',id:site.id,label:terms.access?'⚔ Recruit up to '+terms.count+' · '+terms.unit+' denars each':'⚔ Recruitment denied · outlawed',disabled:!terms.access||terms.count<1},{act:'food',id:site.id,label:'🍞 Buy provisions at local market'},{act:'rest',id:site.id,label:'🛌 Rest at an inn · 20 denars'},{act:'rumors',id:site.id,label:'📜 Ask for local rumors'}])}
+  if(close&&holding&&!holding.owned)html+=renderActions([{act:'visit',id:site.id,label:'Open siege camp',primary:true}]);
+  else if(close){const terms=recruitmentTerms(site);html+=renderActions([{act:'visit',id:site.id,label:holding?.owned?'Enter your castle':'🏰 Enter settlement',primary:true},{act:'recruit',id:site.id,label:terms.access?'⚔ Recruit up to '+terms.count+' · '+terms.unit+' denars each':'⚔ Recruitment denied · outlawed',disabled:!terms.access||terms.count<1},{act:'food',id:site.id,label:'🍞 Buy provisions at local market'},{act:'rest',id:site.id,label:'🛌 Rest at an inn · 20 denars'},{act:'rumors',id:site.id,label:'📜 Ask for local rumors'}])}
   else html+=renderActions([{act:'travelSettlement',id:site.id,label:'➤ Travel to '+site.name,primary:true}]);
   html+='<p class="subtle">'+esc(role.overview)+'</p>';
  }else if(selected.type==='party'){
@@ -3660,12 +4181,12 @@ function showParty(){
   const {healthy,wounded,ready,trainingNeeded,closestTraining}=groups[index];
   const pendingTraining=healthy>ready?' · Best progress '+closestTraining+' / '+trainingNeeded:'';
   const training=group.tier>=2?'Elite rank':ready+' ready to promote'+pendingTraining;
-  const loadout=kingdomLoadout(group.faction,group.tier,group.unitId);
+  const loadout=memberBattleLoadout(group,group.members[0]);
   return '<article class="eventbox company-roster-card" data-company-group="'+index+'"><header>'+
    '<b tabindex="-1" data-company-group-heading>'+group.count+' × '+esc(troopName(group))+'</b>'+
    '<small class="quantity-meta">'+healthy+' fit · '+wounded+' wounded</small></header>'+
    '<p>'+esc(loadoutDescription(loadout))+'</p><p>'+esc(training)+'</p>'+
-   trooperInspector(group,index)+renderQuantityAction('promote',index)+'</article>';
+   trooperInspector(group,index)+'</article>';
  }).join('');
  $('partyModalContent').innerHTML=readiness+specialistPanel()+rest+(cards||'<p>No troops in your company.</p>');
  $('partyPrisonerNotice').textContent='';renderPrisoners();
@@ -3953,6 +4474,7 @@ button('btnInspect',()=>toggleMapPanel('inspector'));
 button('partyClose',closeModal);
 button('characterClose',closeModal);
 button('townLeave',closeModal);
+button('siegeLeave',closeModal);
 button('btnZoomIn',()=>zoomAt(1.32));
 button('btnZoomOut',()=>zoomAt(1/1.32));
 button('btnCenter',()=>{resetView();notify('Camera following your character.')});
@@ -3997,6 +4519,7 @@ function handleQuantityClick(event){
  else{
   const source=state.player.roster[id];
   if(upgradeRoster(id,amount,choice.id)){
+   if(canManageHolding()){renderHolding();return true}
    const roster=state.player.roster;
    const remaining=roster.indexOf(source);
    const promoted=remaining>=0?remaining:roster.findIndex(group=>
