@@ -2,6 +2,12 @@
 
 The immediate priority is the campaign loop: recruit, fight, recover, and improve the company. Side quests follow after that loop is tested in landscape on a phone.
 
+## Online campaign
+
+- Start with invite-only rooms, shared travel on the existing map, reconnecting as the same traveler, and one shared market.
+- Extend the shared economy to more towns before connecting multiplayer parties to the tactical battle engine.
+- Test co-op encounters before adding contested castles and seasonal worlds.
+
 ## Owned settlement pilot
 
 Cormorant Hold connects a charter and playable siege to the first player-owned Armory, garrison, and defensive battle. Faction recruits can earn training before the player holds a castle. Promotions and troop equipment changes require a visit to the player's own Armory. Public smithies still make equipment for the hero, and workshops can supply stock.

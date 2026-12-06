@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#091512">
 <meta name="description" content="Untitled Armies: a medieval campaign sandbox. Explore the vast continent of Asterra, meet ten factions, recruit and upgrade faction troops, and build your legend.">
-<title>Untitled Armies — Asterra Campaign · V4.34</title>
-<link rel="stylesheet" href="campaign.css?v=4.33">
+<title>Untitled Armies — Asterra Campaign · V4.35</title>
+<link rel="stylesheet" href="campaign.css?v=4.35">
 <link rel="stylesheet" href="campaign-holding.css?v=4.34">
 <style>
 .battle-return #screenMenu,.battle-return .mobile-timebar{display:none}
@@ -44,7 +44,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
 </div>
 <div id="game" class="hidden">
  <header class="topbar">
-   <div class="brand"><span class="crest">⚔</span><div><strong>UNTITLED ARMIES</strong><small>ASTERRA CAMPAIGN · V4.34</small></div></div>
+   <div class="brand"><span class="crest">⚔</span><div><strong>UNTITLED ARMIES</strong><small>ASTERRA CAMPAIGN · V4.35</small></div></div>
   <div class="top-center">
    <div class="chip">📜 <b id="hudDay">Day 1 · 08:00</b></div>
    <div class="chip">⚑ <b id="hudRegion">Valdorian Kingdom</b></div>
@@ -121,7 +121,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
    <p class="subtle">Click roaming parties to pursue them as they move. At close range, you can talk, trade or enter battle. Ruins, shrines and camps reward exploration.</p>
   </aside>
  </div>
- <div class="footer-hint">ASTERRA CAMPAIGN V4.34</div>
+ <div class="footer-hint">ASTERRA CAMPAIGN V4.35</div>
 </div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <section id="screenMenu" class="overlay" aria-label="Main menu">
@@ -143,6 +143,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
    <p>Create a character and explore the campaign world. Your journey saves here; export a copy to move it to another device.</p>
    <button id="menuNew" class="btn primary">⚔ NEW CAMPAIGN</button>
    <button id="menuContinue" class="btn" disabled>➤ Continue Campaign</button>
+   <a id="menuOnline" class="btn online-entry" href="multiplayer.html">Online Campaign</a>
    <div class="menu-tools">
     <button id="menuAtlas" class="btn">🗺 World Atlas</button>
     <button id="menuFactions" class="btn">⚑ Factions</button>
@@ -150,7 +151,7 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
     <button id="menuFullscreen" class="btn" type="button" aria-pressed="false">⛶ Fullscreen</button>
     <button id="menuImport" class="btn">📥 Import Save</button>
    </div>
-   <div class="menu-foot">V4.34 · Designed for phone play in landscape.</div>
+   <div class="menu-foot">V4.35 · Designed for phone play in landscape.</div>
   </div>
  </div>
 </section>
@@ -407,6 +408,11 @@ if(new URLSearchParams(location.search).get('battleReturn')==='1'){
  <button id="mobilePause" aria-label="Wait here">▶</button><button class="speed-choice" data-speed="1" aria-label="Wait here at 1× speed" aria-pressed="false">1×</button><button class="speed-choice" data-speed="2" aria-label="Wait here at 2× speed" aria-pressed="false">2×</button><button class="speed-choice" data-speed="4" aria-label="Wait here at 4× speed" aria-pressed="false">4×</button>
 </div>
 <input id="importSaveFile" type="file" accept="application/json,.json" hidden>
+<script>
+if(location.hostname==='untitled-armies.onrender.com'){
+ document.getElementById('menuOnline').href='https://untitled-armies-online.onrender.com/multiplayer.html';
+}
+</script>
 <script src="world-settlement-expansion.js?v=4.22"></script>
 <script src="world-crossings.js?v=4.22"></script>
 <script src="world-data.js?v=4.26"></script>

@@ -1,0 +1,15 @@
+{
+  "name": "untitled-armies",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Untitled Armies game and invite-only multiplayer rooms",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

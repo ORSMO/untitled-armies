@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+ <meta name="theme-color" content="#0b1713">
+ <meta name="description" content="Meet a friend on the roads of Asterra. Create a room or join with an invite code.">
+ <title>Play Together · Untitled Armies</title>
+ <link rel="stylesheet" href="multiplayer.css?v=4.35">
+</head>
+<body>
+ <div id="rotateNotice" role="status" aria-live="polite"><span aria-hidden="true">↻</span><b>Turn your phone sideways</b><small>Play Together is designed for landscape.</small></div>
+ <div class="app-shell">
+  <header class="topbar">
+   <a class="back-link" id="backSolo" href="index.html">‹ <span>Solo campaign</span></a>
+   <div class="brand"><b>UNTITLED ARMIES</b><small>PLAY TOGETHER</small></div>
+   <span id="connectionBadge" class="connection-badge" data-state="idle"><i></i><span>Not connected</span></span>
+  </header>
+
+  <main id="lobby" class="lobby">
+   <section class="lobby-copy">
+    <div class="eyebrow">A SHARED ROAD THROUGH ASTERRA</div>
+    <h1>Ride together.</h1>
+    <p>Meet a friend on the same living map. Share a room code, travel to the market, and trade grain.</p>
+    <div class="room-promise"><span>🧭</span><span>One invite code. Eight travelers. One world.</span></div>
+   </section>
+   <section class="lobby-card" aria-label="Create or join a room">
+    <label class="field-label" for="playerName">Your name</label>
+    <input id="playerName" maxlength="24" autocomplete="nickname" placeholder="Choose a name">
+    <div class="lobby-actions">
+     <button id="createRoom" class="button primary" type="button">Create a room</button>
+     <div class="separator"><span>or join a friend</span></div>
+     <label class="field-label" for="roomCode">Room code</label>
+     <input id="roomCode" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="Enter invite code">
+     <button id="joinRoom" class="button" type="button">Join room</button>
+     <button id="reconnectRoom" class="button quiet" type="button" hidden>Reconnect to last room</button>
+    </div>
+    <p id="lobbyMessage" class="feedback" role="status" aria-live="polite">Create a room and send your friend the invite link.</p>
+   </section>
+  </main>
+
+  <main id="roomView" class="room-view" hidden>
+   <section class="map-panel" aria-label="Shared campaign map">
+    <div class="map-toolbar">
+     <div class="map-place"><span class="eyebrow">THE SHARED WORLD</span><strong id="mapHint">Tap a place to travel</strong></div>
+     <div class="map-tools" role="group" aria-label="Map controls">
+      <button id="zoomOut" class="icon-button" type="button" aria-label="Zoom out">−</button>
+      <button id="zoomIn" class="icon-button" type="button" aria-label="Zoom in">＋</button>
+      <button id="focusSelf" class="icon-button focus-button" type="button" aria-label="Center on you">◎</button>
+     </div>
+    </div>
+    <div class="map-canvas-wrap"><canvas id="worldMap" aria-label="Shared map of Asterra. Tap a place to travel; drag to pan and pinch to zoom." role="img"></canvas><div id="mapFallback" class="map-fallback" hidden>Map is loading…</div></div>
+    <div class="map-caption"><span>Tap a destination · Drag to pan · Pinch to zoom</span><span id="worldDay">Day —</span></div>
+   </section>
+
+   <aside class="room-sidebar" aria-label="Room and trading">
+    <section class="room-card room-invite">
+     <div class="card-heading"><div><span class="eyebrow">INVITE A FRIEND</span><h1>Room <strong id="roomCodeLabel">——</strong></h1></div><span id="roomPeerCount" class="peer-count">1 / 8</span></div>
+     <div class="invite-actions"><button id="copyInvite" class="button primary" type="button">Copy invite link</button><button id="leaveRoom" class="button quiet" type="button">Leave room</button></div>
+     <label class="invite-link-label" for="inviteLink">Invite link</label>
+     <input id="inviteLink" class="invite-link" readonly aria-label="Invite link. Select to copy manually">
+     <p id="copyMessage" class="inline-message" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="room-card party-card">
+     <div class="card-heading"><div><span class="eyebrow">ON THE ROAD</span><h2>Travelers</h2></div><span id="worldDayChip" class="day-chip">Day —</span></div>
+     <ul id="peerList" class="peer-list" aria-live="polite"><li class="peer-loading">Waiting for the room…</li></ul>
+     <div class="you-resources"><div><small>Your denars</small><b id="goldValue">—</b></div><div><small>Your grain</small><b id="grainValue">—</b></div></div>
+    </section>
+
+    <section class="room-card market-card">
+     <div class="card-heading"><div><span class="eyebrow">TRADING POST</span><h2 id="marketName">Valdoria</h2></div><span class="market-icon" aria-hidden="true">🛒</span></div>
+     <p id="marketText">Travel to the market to trade for grain.</p>
+     <div class="market-offer"><span>🌾 Grain</span><span><b id="grainPrice">—</b> denars · <span id="marketStock">—</span> in stock</span></div>
+     <button id="buyGrain" class="button primary buy-button" type="button" disabled>Buy 1 grain</button>
+     <p id="marketMessage" class="feedback" role="status" aria-live="polite">Travel within 155 paces of the market.</p>
+    </section>
+
+    <div id="roomMessage" class="room-message" role="status" aria-live="polite"></div>
+   </aside>
+  </main>
+ </div>
+
+ <script src="world-settlement-expansion.js?v=4.26"></script>
+ <script src="world-crossings.js?v=4.26"></script>
+ <script src="world-data.js?v=4.26"></script>
+ <script src="map-painter.js?v=4.33"></script>
+ <script src="multiplayer-world.js?v=4.35"></script>
+ <script src="multiplayer-client.js?v=4.35"></script>
+</body>
+</html>
