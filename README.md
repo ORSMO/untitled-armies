@@ -2,6 +2,12 @@
 
 [Party, troop trees, deployment and equipment](ROADMAP.md)
 
+## V4.35 — Online Campaign preview
+
+Open **Online Campaign**, create a room, and share the invite link. Each friend joins with a traveler name and gets a party on the same Asterra map. Tap the map to travel and visit Valdoria to buy from the room's shared grain stock. Reopen the link in the same browser to recover your traveler.
+
+Online rooms and the solo campaign use separate saves. This preview covers shared travel and the Valdoria market. Run `npm install` and `npm start` from the game directory for local development, then open `http://localhost:3000`. Set `DATABASE_URL` to use Postgres. Without it, the Node server stores rooms on disk for local play.
+
 ## V4.34 — Cormorant Hold
 
 Earn three renown and request a charter at Valdoria. Travel to Cormorant Hold to assault the gate or prepare a breach with four timber, two iron, and one tool. Waiting for the breach advances campaign time and spends provisions. Win the playable siege to claim the castle.
